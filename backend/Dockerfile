@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk@sha256:f9bf7e9fe2f9bc4657537c1a7e20c768f0c3bafca41598263be4714783dd62eb AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 WORKDIR /workspace
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
@@ -8,7 +8,7 @@ RUN sh mvnw -B -q package -DskipTests -Dspotless.check.skip=true -Djacoco.skip=t
     && java -Djarmode=tools -jar target/subdoc-api-*.jar extract \
        --application-filename application.jar --destination /application
 
-FROM eclipse-temurin:21-jre@sha256:ccbad9e7cb84c27092b12c40a4143e5733e050db9c3784d84f632dcf423fb2ef
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 WORKDIR /application
 COPY --from=build /application/ ./
 ENV SPRING_PROFILES_ACTIVE=prod
