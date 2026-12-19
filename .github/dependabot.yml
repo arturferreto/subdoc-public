@@ -8,13 +8,6 @@ updates:
       maven:
         patterns: ['*']
   - package-ecosystem: npm
-    directory: /app
-    schedule:
-      interval: weekly
-    groups:
-      app:
-        patterns: ['*']
-  - package-ecosystem: npm
     directory: /firebase/rules-tests
     schedule:
       interval: weekly
