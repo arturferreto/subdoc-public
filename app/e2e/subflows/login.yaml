@@ -1,0 +1,26 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- tapOn:
+    id: emulator-email
+- inputText: ${EMAIL}
+- hideKeyboard
+- tapOn: Entrar no emulador
+- extendedWaitUntil:
+    visible:
+      id: terms-accept
+    timeout: 20000
+    optional: true
+- tapOn:
+    id: terms-accept
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: terms-accept
+    timeout: 20000
+- tapOn:
+    text: Agora não
+    optional: true

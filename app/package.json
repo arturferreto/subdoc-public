@@ -1,0 +1,120 @@
+{
+  "name": "subdoc-app",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "gen:api": "node scripts/gen-api.mjs",
+    "brand": "node scripts/brand.js",
+    "eas-build-pre-install": "node scripts/brand.js",
+    "doctor": "npx expo-doctor"
+  },
+  "dependencies": {
+    "@date-fns/tz": "1.5.0",
+    "@expo-google-fonts/open-sans": "0.4.2",
+    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-community/netinfo": "12.0.1",
+    "@react-native-firebase/app": "26.4.0",
+    "@react-native-firebase/auth": "26.4.0",
+    "@react-native-firebase/firestore": "26.4.0",
+    "@react-native-firebase/messaging": "26.4.0",
+    "@react-native-google-signin/google-signin": "16.1.5",
+    "@tanstack/react-query": "5.104.2",
+    "date-fns": "4.4.0",
+    "expo": "~57.0.28",
+    "expo-asset": "~57.0.19",
+    "expo-build-properties": "~57.0.22",
+    "expo-clipboard": "~57.0.2",
+    "expo-constants": "~57.0.21",
+    "expo-crypto": "~57.0.4",
+    "expo-dev-client": "~57.0.20",
+    "expo-document-picker": "~57.0.3",
+    "expo-file-system": "~57.0.7",
+    "expo-font": "~57.0.4",
+    "expo-haptics": "~57.0.3",
+    "expo-linking": "~57.0.12",
+    "expo-router": "~57.0.26",
+    "expo-secure-store": "~57.0.4",
+    "expo-sharing": "~57.0.23",
+    "expo-splash-screen": "~57.0.10",
+    "expo-status-bar": "~57.0.1",
+    "expo-system-ui": "~57.0.4",
+    "lucide-react-native": "1.56.0",
+    "openapi-fetch": "0.17.0",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-keyboard-controller": "1.21.9",
+    "react-native-reanimated": "4.5.1",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
+    "react-native-svg": "15.15.4",
+    "react-native-worklets": "0.10.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "14.1.0",
+    "@types/jest": "29.5.14",
+    "@types/node": "24.19.2",
+    "@types/react": "~19.2.2",
+    "eslint": "9.39.5",
+    "eslint-config-expo": "~57.0.2",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-import-resolver-typescript": "3.10.1",
+    "eslint-plugin-prettier": "5.5.7",
+    "globals": "17.13.0",
+    "jest": "~29.7.0",
+    "jest-expo": "~57.0.6",
+    "openapi-typescript": "7.13.0",
+    "prettier": "3.9.10",
+    "test-renderer": "~1.2.0",
+    "typescript": "~6.0.3"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    },
+    "react-dom": "19.2.3"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/android/",
+      "/ios/"
+    ],
+    "collectCoverageFrom": [
+      "src/**/*.{ts,tsx}",
+      "!src/**/*.gen.ts",
+      "!src/app/**"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|react-native-svg|standard-navigation)"
+    ],
+    "moduleNameMapper": {
+      "^lucide-react-native$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/lucide-react-native.js",
+      "^lucide-react-native/icons/(.*)$": "<rootDir>/node_modules/lucide-react-native/dist/cjs/icons/$1.js",
+      "^@brand$": "<rootDir>/src/brand/neutral.ts"
+    },
+    "testTimeout": 20000,
+    "setupFiles": [
+      "./jest.setup.ts"
+    ],
+    "setupFilesAfterEnv": [
+      "./jest.setup-after-env.ts"
+    ]
+  },
+  "allowScripts": {
+    "@firebase/util": false,
+    "protobufjs": false,
+    "unrs-resolver": false
+  }
+}

@@ -1,0 +1,5 @@
+.gcloudignore
+target/
+*.log
+.idea/
+.vscode/

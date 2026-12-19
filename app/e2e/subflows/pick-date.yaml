@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+---
+- runScript: ../scripts/next-weekday.js
+- tapOn:
+    id: date
+- runFlow:
+    when:
+      true: ${output.nextMonth}
+    commands:
+      - tapOn:
+          id: calendar-next
+- tapOn:
+    id: day-${output.date}
+- tapOn:
+    id: calendar-confirm

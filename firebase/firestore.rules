@@ -1,0 +1,110 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedInWithGoogle() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.app_user_id is string;
+    }
+
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.token.app_user_id)).data;
+    }
+
+    function validUser() {
+      return signedInWithGoogle()
+        && me().is_active == true
+        && me().firebase_uid == request.auth.uid
+        && me().email == request.auth.token.email.lower();
+    }
+
+    match /users/{userId} {
+      allow read: if validUser()
+        && (userId == request.auth.token.app_user_id || me().role == 'ADMIN');
+      allow write: if false;
+    }
+
+    match /teacher_directory/{userId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /courses/{courseId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /classes/{classId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /subjects/{subjectId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /subject_offerings/{offeringId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /time_slots/{timeSlotId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /teaching_schedules/{lessonId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /academic_terms/{termId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /calendar_events/{eventId} {
+      allow read: if validUser();
+      allow write: if false;
+    }
+
+    match /substitutions/{substitutionId} {
+      allow read: if validUser();
+      allow write: if false;
+
+      match /releases/{releaseId} {
+        allow read: if validUser()
+          && (request.auth.token.app_user_id in resource.data.reader_ids
+            || me().role == 'ADMIN');
+        allow write: if false;
+      }
+
+      match /private/{docId} {
+        allow get: if validUser()
+          && (request.auth.token.app_user_id in resource.data.reader_ids
+            || me().role == 'ADMIN');
+        allow list, write: if false;
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow read: if validUser() && resource.data.user_id == request.auth.token.app_user_id;
+      allow update: if validUser()
+        && resource.data.user_id == request.auth.token.app_user_id
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at'])
+        && resource.data.is_read == false
+        && request.resource.data.is_read == true
+        && request.resource.data.read_at == request.time;
+      allow create, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

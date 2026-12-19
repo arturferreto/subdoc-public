@@ -1,0 +1,7 @@
+logging:
+  structured:
+    format:
+      console: com.arturferreto.subdoc.platform.logging.CloudLoggingFormatter
+
+server:
+  forward-headers-strategy: framework

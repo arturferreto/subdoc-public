@@ -1,0 +1,18 @@
+package com.arturferreto.subdoc.achievement.domain;
+
+public enum AchievementCode {
+  FIRST_SUBSTITUTION,
+  FIRST_SWAP,
+  LEVEL_BRONZE,
+  LEVEL_SILVER,
+  LEVEL_GOLD,
+  LEVEL_DIAMOND,
+  LIFESAVER,
+  LAST_MINUTE,
+  QUICK_RESPONSE,
+  SUPPORT_NETWORK,
+  MULTI_COURSE,
+  ALL_SHIFTS,
+  SATURDAY_CLASS,
+  PLANNER
+}

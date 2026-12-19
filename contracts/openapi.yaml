@@ -1,0 +1,3523 @@
+openapi: 3.1.0
+info:
+  title: Teacher Substitutions API
+  version: 1.0.0-m8
+  summary: Contract between the teacher substitutions app and its API, implemented milestone by milestone.
+  description: |
+    Implemented milestone by milestone (M0 to M9), and complete today. The paragraphs below follow
+    that order. Implemented in M1: `GET /v1/health`, the session (`POST /v1/session`, `GET /v1/me`) and user management
+    (`/v1/users`). Implemented in
+    M2: courses, classes, subjects, subject offerings, time slots, academic terms,
+    calendar events, the timetable (`/v1/teaching-schedules`) and the effective schedule
+    (`schedule-occurrences`, without `known_conflicts` yet).
+    Implemented in M3: creating a substitution (`POST /v1/substitutions`, only ACTIVITY_APPLICATION without a
+    substitute, which starts in PENDING_SUBSTITUTE), the detail (`GET /v1/substitutions/{id}`), the edit
+    (`PATCH` and `PUT .../justification`), `cancel` and `reopen`. Until the substitute arrives (M4) and the
+    class swap (M5), a non-null `substitute_teacher_id`, a `class_swap` or `substitution_type = CLASS_SWAP`
+    answer 400 `VALIDATION_ERROR` with `INVALID_VALUE` on that field (C-04).
+    Implemented in M4 (C-08): `POST /v1/substitutions/validate` and `POST /v1/substitutions/candidates`
+    (mode SUBSTITUTE); the substitute:
+    `substitute_teacher_id` on creation and in the `PATCH`, `PUT` and `DELETE .../substitute`, and the
+    reopening that keeps or drops them (`substitute_dropped`); `accept`, `decline` and `withdraw`, with
+    the ADMIN on behalf (`acted_on_behalf`) and `last_release` in the detail (P35); the "Review required"
+    badge (`review_required`, `review_reason_code`, `review_flagged_at`): a timetable, calendar or time slot
+    change, and the deactivation or reactivation of an academic record, revalidate the open substitutions it
+    may break right after the commit, and `review_flagged_count` and the records' `deactivation-impact` count
+    them; what does not fit in the time budget is flagged by the `tick` from M7 on; the cascade of a user's
+    deactivation (M-13): their open substitutions that have not started are cancelled
+    (`cancellation_reason_code = REQUESTER_DEACTIVATED`) or lose them as substitute, and the user's
+    `deactivation-impact` counts them.
+    Implemented in M5 (C-11, C-12, C-13): the class swap on creation (`substitution_type = CLASS_SWAP` with its
+    `class_swap` and without `substitute_teacher_id`, since the swap teacher is the substitute), with the rules
+    of the swap side (422 `SWAP_RULE_VIOLATION`) and rule 7 (conflicts with `side = SWAP`); `candidates` in mode
+    SWAP; `validate` with the `class_swap` of a new or edited swap; accepting, declining, withdrawing, cancelling
+    and reopening a swap (a decline or a withdrawal undoes the swap side, and a reopening drops a swap side that no
+    longer passes, with `substitute_dropped`); editing a swap (the `PATCH` with `class_swap`, `PUT` and
+    `DELETE .../substitute`, and `substitution_type` both ways), where an edit that breaks the shape of the swap
+    answers 422 `SWAP_RULE_VIOLATION` (M5-3); the revalidation of each side of a swap while that side is still
+    ahead, with `review_side` telling which side the badge is about (C-12, M5-4); and, when a participant is
+    deactivated after the original lesson was given, the `PARTICIPANT_DEACTIVATED` badge on the swap side. A
+    confirmed swap moves lessons (items 4 to 6 of the effective schedule): the swap teacher's swapped lesson leaves
+    their agenda (P42) and each teacher's received lesson enters it (P43), in rule 4, `candidates`, the requester's
+    timetable (M-08) and the schedule occurrences. A substitution that passes only through one of them depends on
+    the swap (`relies_on_ids[]`, and `dependents[]` on the swap, C-13); while it does, every command that would
+    undo the swap answers 409 `DEPENDENT_SUBSTITUTION_EXISTS`, for the ADMIN too, and `validate` says so first
+    (P41 (a)). The deactivation cascade is never blocked: it first leaves the dependent substitutions of the
+    person, then undoes their swaps, and whoever still depended on one gets the `DEPENDENCY_LOST` badge, as
+    `dependents_flagged_count` counts beforehand (P44).
+    The `known_conflicts` of the schedule occurrences stay empty (M5-1): `validate` checks the swap side once the
+    swap lesson is chosen.
+    Implemented in M6 (C-17, C-18): the history, search and combined filters (`GET /v1/substitutions`), newest
+    first, with the names of the time (§8) and without the justification (M-02), for every valid user (M6-1). The
+    week view keeps reading Firestore directly.
+    Implemented in M7 (C-19, C-20, C-21): the notifications of matrix 16.1, push only (E-02). Each command writes them in
+    its own commit (`notifications/{id}`, schema `Notification`) for each person it concerns, never for the one who
+    acted (N-03) nor for an inactive user (§53), and sends their push right after the commit, before answering (schema
+    `PushData`); a push that fails stays pending. `PUT` and `DELETE /v1/me/devices/{installation_id}` register and
+    remove the FCM token of the device, and `POST /v1/notifications/read-all` marks every notification as read.
+    The jobs run with Cloud Scheduler's OIDC token: `/internal/jobs/tick` every 15 min completes the CONFIRMED
+    substitutions that are over (the review badge leaves with the completion, M7-1), resumes the maintenance tasks left
+    pending, sweeps the dependency index and resends the pending push; `/internal/jobs/daily-reminder` at 06:30 writes
+    the `DAILY_REMINDER` of the day.
+    Implemented in M8 (C-22 to C-25): the CSV export (`GET /v1/exports/substitutions.csv` and its `summary`), with the
+    filters of the history, every row of the range, oldest first, and the justification (ADMIN only, M-02). The
+    dashboard (`GET /v1/dashboard`, with the `bucket` of its series, C-23) and the pending lines of the hub
+    (`GET /v1/dashboard/pending`, C-22), with the swaps of the period (C-26) and the next one without a substitute
+    (C-27). The spreadsheet import (C-24): the upload, the lines, the all-or-nothing
+    confirmation and the templates, for USERS, COURSES, SUBJECTS, TIME_SLOTS, ACADEMIC_CALENDAR, and the timetable:
+    CLASSES, SUBJECT_OFFERINGS and TEACHING_SCHEDULES, and the old substitutions
+    (LEGACY_SUBSTITUTIONS, P19), which keep their import (`origin` IMPORT). Teacher assignments were
+    removed (C-29): the timetable already says who teaches each class, so M-03 reads it.
+    Achievements (V-03, C-30 to C-32): the tick evaluates the participants of each substitution it completes;
+    `GET /v1/me/achievements` returns the user's own (nobody sees a colleague's) and
+    `POST /v1/me/achievements/celebrated` records what the celebration sheet showed. Each participant who unlocks
+    something gets one `ACHIEVEMENT_UNLOCKED` or `LEVEL_UP` notification, even for several; what the substitutions
+    completed before the release already give is unlocked with `from_history`, without a notification.
+    Terms of use and privacy (V-09, C-40): `POST /v1/me/terms-acceptance` records the version the user accepted, and
+    `POST /v1/session` and `GET /v1/me` return the last one. The app carries the text and blocks its own screens until
+    the user accepts; the API refuses no other route for want of it, so an app without that screen keeps working.
+
+    Multi-day absences (V-04, C-33 to C-39): `POST /v1/leaves` records the lessons of a period of up to 30 days at once.
+    Each one is an ordinary substitution with every rule of today, and the lessons of one absence share the `leave` they
+    carry. A conflict of the requester or of the class leaves that lesson out; a substitute or a swap that cannot take it
+    leaves the lesson without a substitute (D4). The absence is accepted, cancelled and given a new justification in bulk,
+    with one result per lesson, and each person gets one notification per bulk action, of the types of today with
+    `leave_id` (C-37).
+
+    IDs such as M-13, P41, S-27, ARQ-07 or ADR-011, and references to "architecture section 9.1" or
+    to "§3", come from the project's private design documents. They are kept so that each rule can be
+    traced, and docs/decisions.md explains them; this contract does not depend on those documents to
+    be understood.
+
+    Principles:
+    - Every business **write** goes through this API. Simple reads (week, detail,
+      notifications, records) are done by the app directly in Firestore, protected by Security Rules.
+    - Authentication: `Authorization: Bearer <Firebase ID token>`. Every route except `POST /v1/session` and `GET /v1/health`
+      requires an authorized and active user, checked against the database on every request.
+    - Errors use RFC 9457 (`application/problem+json`) with the stable `code` extension member.
+    - Optimistic concurrency: commands on an existing substitution and the ADMIN PATCH requests (users and
+      records) require `If-Match` with the `version` (412 `VERSION_MISMATCH`, 428 without the header).
+    - The app sends `X-App-Version`. Below a minimum version, every route may answer 426 with
+      `code = APP_VERSION_UNSUPPORTED` (screen AUTH-06 "Update the app"). Not enforced by the API yet.
+    - Fields in `snake_case`; calendar dates `YYYY-MM-DD`; times of day `HH:mm`; instants in RFC 3339.
+    - Errors: 400 VALIDATION_ERROR = body format; 409 = schedule, timetable or state conflict;
+      422 = business rule with its own `code` (DATE_IN_PAST, NON_SCHOOL_DAY, eligibility, TEACHER timetable,
+      swap rules), with `errors[]` pointing to the field when there is one (ADR-015).
+    - P41 (a): a command that would undo a swap on which another substitution depends answers
+      409 DEPENDENT_SUBSTITUTION_EXISTS, with the dependents in `conflicts[]` (architecture section 10.7).
+servers:
+  - url: https://api.example.invalid
+    description: Placeholder. Cloud Run URL defined during implementation.
+security:
+  - firebaseIdToken: []
+tags:
+  - name: Platform
+    description: Infrastructure endpoints (walking skeleton health check).
+  - name: Session
+    description: Institutional login, current user and FCM devices.
+  - name: Users
+    description: User authorization and roles (ADMIN).
+  - name: Academic
+    description: Academic records and timetable (ADMIN writes; reads directly from Firestore).
+  - name: Substitutions
+    description: Substitution commands and queries.
+  - name: Leaves
+    description: Multi-day absences of a teacher, recorded and handled as a group of substitutions (V-04).
+  - name: Notifications
+    description: User notifications.
+  - name: Achievements
+    description: The user's own achievements (V-03).
+  - name: Reports
+    description: Dashboard and CSV export (ADMIN).
+  - name: Imports
+    description: Spreadsheet import (ADMIN).
+  - name: Internal jobs
+    description: Endpoints called only by Cloud Scheduler (OIDC).
+
+paths:
+  /v1/health:
+    get:
+      tags: [Platform]
+      operationId: getHealth
+      summary: API health and build version (walking skeleton, P-10)
+      description: |
+        Public. Reports the build version and reads the `system/health` Firestore document to prove
+        the connection end to end. `X-App-Version` is not required and the 426 check does not apply.
+        Responses are never cached (`Cache-Control: no-store`).
+      security: []
+      responses:
+        '200':
+          description: The API is up and Firestore answered.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+              examples:
+                up:
+                  value: { status: UP, version: 0.1.0, time: '2026-10-13T15:00:00Z', firestore: UP }
+        '503':
+          description: Firestore did not answer. Same body as 200, with `DOWN`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthStatus' }
+              examples:
+                down:
+                  value: { status: DOWN, version: 0.1.0, time: '2026-10-13T15:00:00Z', firestore: DOWN }
+
+  /v1/session:
+    post:
+      tags: [Session]
+      operationId: startSession
+      summary: Institutional login (the 4 checks of §3)
+      description: |
+        Called after Google Sign-In + Firebase Auth. Checks (1) valid Google token, provider
+        google.com and email_verified; (2) domain exactly equal to the configured institutional domain, or the
+        address on the configured list of single allowed e-mails (O-07); (3) user
+        registered; (4) active. On the first login it stores firebase_uid and sets the custom claim `app_user_id` (the name `user_id` is reserved by Firebase).
+        After 200, the app must refresh the ID token (forceRefresh) to receive the claim.
+        If the domain is invalid or the user is not registered, the Firebase Auth account is deleted.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Access granted.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '403':
+          description: '`EMAIL_DOMAIN_NOT_ALLOWED`, `USER_NOT_AUTHORIZED` or `USER_INACTIVE`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '409':
+          description: '`ACCOUNT_LINK_CONFLICT`: the e-mail is already linked to another Firebase account.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me:
+    get:
+      tags: [Session]
+      operationId: getMe
+      summary: Current user (periodic active check, §3)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/terms-acceptance:
+    post:
+      tags: [Session]
+      operationId: acceptTerms
+      summary: The user accepts this version of the terms of use and privacy (C-40)
+      description: |
+        The app sends the version of the text it carries; the API checks only its format, keeps no list of versions and
+        takes the date from its own clock. Repeating the version of the last acceptance changes nothing and keeps its
+        date. Another version becomes the last one, even if it was accepted before.
+        The last acceptance is in `terms_acceptance` of `users/{id}`, which the user and an ADMIN read and no client
+        writes. Every acceptance is also kept in `users/{id}/terms_acceptances`, which no client reads or writes.
+        Creating or importing a user, or the first ADMIN's bootstrap, is not an acceptance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TermsAcceptanceRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: The current user, with the last acceptance.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/devices/{installation_id}:
+    parameters:
+      - name: installation_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/ResourceId' }
+    put:
+      tags: [Session]
+      operationId: registerDevice
+      summary: Registers or updates the FCM token of this device (§79)
+      description: |
+        If the installation belonged to another user (shared device), it is reassigned to the current
+        user and the previous link no longer exists. Collection `devices/{installation_id}`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: Registered. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      tags: [Session]
+      operationId: unregisterDevice
+      summary: Removes the token on logout (best effort; idempotent)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: Removed (or did not exist anymore). }
+
+  /v1/me/achievements:
+    get:
+      tags: [Achievements]
+      operationId: getMyAchievements
+      summary: The user's own achievements, level and progress (C-30)
+      description: |
+        Only the user's own: nobody sees a colleague's (6B). They count the lessons the user took in the substitutions
+        COMPLETED in the app (`origin` APP; the imported ones never count): the original lesson for the substitute, in
+        either modality, and, in a CLASS_SWAP, the lesson the requester gives back on the swap side (V-03). Each period
+        counts 1. `total_periods`, `progress` and `shifts_done` are computed on each read, so they drop when an ADMIN
+        edits or cancels a COMPLETED substitution (M-06, §37); an unlocked achievement and `level` stay, and completing
+        that substitution again does not notify again. `achievements` has one item per code the API evaluates, in no set
+        order: the app shows those, in the order of its own catalog.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Achievements' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/me/achievements/celebrated:
+    post:
+      tags: [Achievements]
+      operationId: markAchievementsCelebrated
+      summary: The celebration sheet showed these achievements (C-31)
+      description: |
+        The sheet never shows them again, even after a reinstall. The app sends the codes it showed, never all of them,
+        so one unlocked between the GET and this call still gets its sheet; it calls this when it shows the sheet and
+        when it opens the Achievements screen (also from a push). Idempotent: a code already celebrated, not unlocked or
+        repeated is ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CelebratedAchievementsRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: Recorded. }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /v1/users:
+    post:
+      tags: [Users]
+      operationId: createUser
+      summary: Authorizes a new user (ADMIN)
+      description: The e-mail must have the exact domain, or be one of the single e-mails the configuration allows (O-07). The list of users is read directly from Firestore.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateUserRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`EMAIL_ALREADY_AUTHORIZED`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /v1/users/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+      - $ref: '#/components/parameters/IfMatch'
+    patch:
+      tags: [Users]
+      operationId: updateUser
+      summary: Changes name, role or active flag (ADMIN)
+      description: |
+        Changing `role` or `is_active` updates the active ADMIN counter in the same transaction (§7).
+        Deactivating revokes the refresh tokens, deletes the FCM devices and triggers the M-13 cascade on the
+        open substitutions (cancelled as requester; removed as substitute). The e-mail is not
+        editable (M-08): the field does not exist here.
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/UpdateUserRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+        '409':
+          description: '`LAST_ADMIN`: there must be at least one active administrator.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /v1/users/{user_id}/deactivation-impact:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Users]
+      operationId: getUserDeactivationImpact
+      summary: What deactivation will do to the open substitutions (M-13) (ADMIN)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/UserDeactivationImpact' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/users/{user_id}/reset-access:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Users]
+      operationId: resetUserAccess
+      summary: Unlinks the Firebase account (resolves ACCOUNT_LINK_CONFLICT) (ADMIN)
+      description: |
+        Requires If-Match. Revokes the refresh tokens of the old account, deletes its devices and clears firebase_uid.
+        An ADMIN cannot reset their own access (403 `FORBIDDEN`). A user without a linked account is left unchanged.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: The next login links the new account. }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/courses:
+    post:
+      tags: [Academic]
+      operationId: createCourse
+      summary: Creates a course (ADMIN, §9)
+      description: The acronym is unique, ignoring case and extra spaces and counting inactive courses (an inactive one is reactivated instead).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CourseInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+  /v1/courses/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateCourse
+      summary: Edits or activates/deactivates a course (ADMIN)
+      description: |
+        Includes activating/deactivating through `is_active`. There is no DELETE (§8). The acronym stays unique, and a new
+        name is copied to `course_name` of the course's classes.
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/CoursePatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/Course' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/classes:
+    post:
+      tags: [Academic]
+      operationId: createClass
+      summary: Creates a class (ADMIN, §10)
+      description: Course + name + year is unique, ignoring case and extra spaces and counting inactive classes. The course must be active.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ClassInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/SchoolClass' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/DuplicateOrInactive' }
+  /v1/classes/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateClass
+      summary: Edits or activates/deactivates a class (ADMIN)
+      description: The course of a class does not change. Course + name + year stays unique. Reactivating needs an active course (`INACTIVE_REFERENCE`).
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/ClassPatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/SchoolClass' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/DuplicateOrInactive' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/subjects:
+    post:
+      tags: [Academic]
+      operationId: createSubject
+      summary: Creates a subject (ADMIN, §11)
+      description: The name is unique, ignoring case and extra spaces and counting inactive subjects (an inactive one is reactivated instead).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubjectInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/Subject' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+  /v1/subjects/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateSubject
+      summary: Edits or activates/deactivates a subject (ADMIN)
+      description: The name stays unique.
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/SubjectPatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/Subject' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/subject-offerings:
+    post:
+      tags: [Academic]
+      operationId: createSubjectOffering
+      summary: Offers a subject to a class (ADMIN, §12)
+      description: Deterministic ID `{class_id}__{subject_id}`. If it already exists as inactive, it is reactivated.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubjectOfferingInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/SubjectOffering' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/DuplicateOrInactive' }
+  /v1/subject-offerings/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateSubjectOffering
+      summary: Activates/deactivates an offering (ADMIN)
+      description: Reactivating needs an active class and subject (`INACTIVE_REFERENCE`), as the POST that reactivates.
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/ActivePatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/SubjectOffering' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InactiveReference' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/time-slots:
+    post:
+      tags: [Academic]
+      operationId: createTimeSlot
+      summary: Creates a time slot (ADMIN, §16)
+      description: Shift + start + end is unique, counting inactive time slots (an inactive one is reactivated instead).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TimeSlotInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/TimeSlot' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+  /v1/time-slots/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateTimeSlot
+      summary: Edits a time slot; changed times become a new version (ADMIN)
+      description: |
+        If `start_time`/`end_time` change on a time slot already in use (timetable or substitution), the current time slot is
+        deactivated and a new one is created; the response is the **new** time slot (`201`). Name and order are edited in place.
+        Shift + start + end stays unique: the deactivated version keeps the key of its times, and the ADMIN reactivates it to
+        go back to them.
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/TimeSlotPatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'Edited in place.', content: { application/json: { schema: { $ref: '#/components/schemas/TimeSlot' } } } }
+        '201': { description: 'New version created; the old one was deactivated.', content: { application/json: { schema: { $ref: '#/components/schemas/TimeSlot' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Duplicate' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/teaching-schedules:
+    post:
+      tags: [Academic]
+      operationId: createTeachingSchedule
+      summary: Creates a lesson in the timetable (ADMIN, §17)
+      description: |
+        Rejects overlaps (M-11): the same teacher in two places, or two teachers in the same class,
+        on the same weekday, with overlapping time ranges and validity periods (only active lessons of active
+        users count). After the commit, it revalidates the affected open substitutions (M-12) and returns how many
+        received the "Review required" badge.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TeachingScheduleInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/TeachingScheduleCommandResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/TeachingScheduleConflict' }
+  /v1/teaching-schedules/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateTeachingSchedule
+      summary: Edits the validity period or activates/deactivates a timetable lesson (ADMIN)
+      description: Same overlap rules (M-11) and same revalidation (M-12) as creation.
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/TeachingSchedulePatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/TeachingScheduleCommandResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/TeachingScheduleConflict' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/academic-terms:
+    post:
+      tags: [Academic]
+      operationId: createAcademicTerm
+      summary: Registers an academic term (2 per year) (ADMIN, M-09)
+      description: Deterministic ID `{year}_{semester}`. No overlap with another term.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AcademicTermInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/AcademicTerm' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/CalendarConflict' }
+  /v1/academic-terms/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateAcademicTerm
+      summary: Edits the dates of or deactivates an academic term (ADMIN)
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/AcademicTermPatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/AcademicTerm' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CalendarConflict' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/calendar-events:
+    post:
+      tags: [Academic]
+      operationId: createCalendarEvent
+      summary: Registers a holiday, recess or school Saturday (ADMIN, M-09)
+      description: |
+        Changes the effective schedule of the covered dates; after the commit, it revalidates the open substitutions
+        on those dates (M-12) and returns how many received the "Review required" badge.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CalendarEventInput' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201': { description: 'Created.', content: { application/json: { schema: { $ref: '#/components/schemas/CalendarEventCommandResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/CalendarConflict' }
+  /v1/calendar-events/{id}:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' }, { $ref: '#/components/parameters/IfMatch' } ]
+    patch:
+      tags: [Academic]
+      operationId: updateCalendarEvent
+      summary: Edits or deactivates a calendar event (ADMIN)
+      requestBody: { required: true, content: { application/merge-patch+json: { schema: { $ref: '#/components/schemas/CalendarEventPatch' } } } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/CalendarEventCommandResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/CalendarConflict' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/courses/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getCourseDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/classes/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getClassDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/subjects/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getSubjectDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/subject-offerings/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getSubjectOfferingDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/time-slots/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getTimeSlotDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /v1/teaching-schedules/{id}/deactivation-impact:
+    parameters: [ { $ref: '#/components/parameters/ResourceId' } ]
+    get:
+      tags: [Academic]
+      operationId: getTeachingScheduleDeactivationImpact
+      summary: Open and future substitutions that use this item, before deactivating it (ADMIN; they get the review badge, P40)
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/AcademicDeactivationImpactOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/teachers/{teacher_id}/schedule-occurrences:
+    get:
+      tags: [Academic]
+      operationId: listTeacherScheduleOccurrences
+      summary: Concrete lessons of the teacher on a date or range, from the effective schedule (§31, M-08, M-09)
+      description: |
+        Expands the effective schedule into occurrences per date: active lessons within their validity period, without holidays and recesses,
+        with school Saturdays following the timetable of `follows_weekday`, grouping consecutive time slots of the same offering.
+        Uses: (1) step 2 of the form, with `date_from = date_to` = the date, so the TEACHER picks only
+        lessons and time slots from their own timetable (M-08); (2) the swap lesson, with `class_id` = the original class and
+        `date_from` >= the original date (M-03); (3) the multi-day absence (V-04), with its whole period. Maximum range: 30 days
+        (`date_to` <= `date_from` + 29 days, C-38; it was 4 weeks, R-06, before the absence); beyond that, 400.
+        A confirmed class swap moves lessons (M5): the swap teacher's swapped lesson is not listed on the swap date (P42), and
+        a lesson received in a swap is listed on its date, so it can be asked for again (P43).
+        `open_substitution_id` marks a lesson that a substitution of the teacher already holds, which the absence leaves out
+        (C-38). With `substitute_commitments=true`, the response also lists the open substitutions in which the teacher
+        teaches someone else's lesson in the range, for the warning of D6, with card fields only (M-02); only for oneself
+        or for an ADMIN, who records an absence on a teacher's behalf (403 `FORBIDDEN` otherwise).
+      parameters:
+        - name: teacher_id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ResourceId' }
+        - { name: date_from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: date_to, in: query, required: true, schema: { type: string, format: date } }
+        - name: class_id
+          in: query
+          description: Only the lessons of this class (swap side, M-03).
+          schema: { $ref: '#/components/schemas/ResourceId' }
+        - name: for_substitution_id
+          in: query
+          description: When editing, ignores the locks of this substitution when flagging known conflicts.
+          schema: { type: string }
+        - name: substitute_commitments
+          in: query
+          description: Adds `substitute_commitments` to the response (D6, C-38).
+          schema: { type: boolean }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/ScheduleOccurrence' }
+                  substitute_commitments:
+                    type: array
+                    description: Only with `substitute_commitments=true`; by date and start time (C-38).
+                    items: { $ref: '#/components/schemas/SubstituteCommitment' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/substitutions:
+    get:
+      tags: [Substitutions]
+      operationId: searchSubstitutions
+      summary: History, search and combined filters (§48–50)
+      description: |
+        Ordered by `substitution_date`, then `start_time`, then id, all descending (M6-2). Includes CANCELLED
+        unless `status` filters it out. `teacher_id` matches the current requester OR substitute OR swap teacher
+        (`participant_ids`; not who declined, withdrew or was removed, M6-3). Filters combine (AND); `overdue` and
+        `review_required` filter only when `true`.
+        Paging (C-17): the API runs one filter as an indexed query and the others in memory, reading at most 500
+        documents per call, so a page may hold fewer items than `limit`, even none, and still have a `next_cursor`.
+        Keep asking with the cursor while `next_cursor` is not null; null means nothing comes after this page.
+        The week view does NOT use this endpoint (direct Firestore listener). Items carry no justification (M-02).
+        Each item of a multi-day absence carries its `leave` (C-34). With `group_leaves=true`, the lessons of one absence
+        that pass the filters come together, at the position of the most recent of them and in the same order among
+        themselves; every page, before or after, leaves them out, so each lesson comes once (D8). Their `leave` then
+        carries the `lesson_count` and the `status_counts` of the whole absence, filters aside, so "1 de 7 aulas" is the
+        number of consecutive items with that `leave.id` over `lesson_count`, and a page may hold more than `limit` items.
+      parameters:
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: teacher_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: course_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: class_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: subject_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { $ref: '#/components/schemas/SubstitutionStatus' }
+        - { name: substitution_type, in: query, schema: { $ref: '#/components/schemas/SubstitutionType' } }
+        - name: overdue
+          in: query
+          description: "Only the open ones (PENDING_SUBSTITUTE, WAITING_CONFIRMATION) dated before today, for the ADMIN highlight (R-05)."
+          schema: { type: boolean }
+        - name: review_required
+          in: query
+          description: Only those with the "Review required" badge (M-12).
+          schema: { type: boolean }
+        - name: leave_id
+          in: query
+          description: Only the lessons of this multi-day absence (V-04, C-34).
+          schema: { $ref: '#/components/schemas/ResourceId' }
+        - name: group_leaves
+          in: query
+          description: Brings the lessons of each multi-day absence together, with its counts (D8, C-34). Without it, the order is the one above.
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubstitutionPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Substitutions]
+      operationId: createSubstitution
+      summary: Creates a substitution (§18–27, §40, §41)
+      description: |
+        TEACHER: `requester_id` must be omitted or equal to their own id (otherwise `403 FORBIDDEN_REQUESTER`).
+        ADMIN: on behalf of any eligible teacher (§19, M-07), or for themselves when omitted; the ADMIN writes the
+        justification and makes the declaration. For every requester, offering + time slots must be in the
+        requester's effective schedule on that date (M-08, P36, C-05: `422 LESSON_NOT_IN_REQUESTER_SCHEDULE`).
+        The date cannot be before today in America/Sao_Paulo (M-01, `422 DATE_IN_PAST`); today is always
+        allowed. Initial status set by the server: without substitute → PENDING_SUBSTITUTE (only
+        ACTIVITY_APPLICATION); with substitute → WAITING_CONFIRMATION. All §40 validations run in one
+        transaction together with the schedule locks.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSubstitutionRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Created. `ETag` with the version.
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Substitution' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '422': { $ref: '#/components/responses/BusinessRuleOrIdempotency' }
+
+  /v1/substitutions/candidates:
+    post:
+      tags: [Substitutions]
+      operationId: listSubstituteCandidates
+      summary: Candidates for substitute or swap teacher, with availability (M-07, M-03)
+      description: |
+        Writes nothing. `SUBSTITUTE`: users with `can_substitute`, except the requester, evaluated by
+        rules 1, 3 and 4 on the given time slots, over the effective schedule (only the lesson moved by a confirmed
+        swap frees the teacher; the absent teacher stays busy, P42). `SWAP`: only those with an active lesson of the same class in the timetable, valid on a day from the date to 27 days after it, the swap window (R-06, C-29).
+        It is a hint: the write revalidates inside the transaction. Order: available first, then by name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CandidatesRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Candidate' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/substitutions/validate:
+    post:
+      tags: [Substitutions]
+      operationId: validateSubstitutionDraft
+      summary: Pre-validation of conflicts and rules, without writing anything
+      description: |
+        Same `ConflictDetector` as the write, but without locking: a valid result here does NOT guarantee
+        the write (§41). Accepts a partial draft: validates only what is filled in.
+        When editing, send `substitution_id` to ignore its own locks.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ValidateSubstitutionRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: Validation result (conflicts do not produce an HTTP error here).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ValidationResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/substitutions/{substitution_id}:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    get:
+      tags: [Substitutions]
+      operationId: getSubstitution
+      summary: Detail (alternative to the listener; used after commands and in deep links without cache)
+      description: |
+        `justification` and `last_release` are only filled in for the requester, substitute, swap teacher
+        and ADMIN (M-02); for everyone else, `justification = null` and `justification_visible = false`.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Substitution' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Substitutions]
+      operationId: updateSubstitution
+      summary: Edits the substitution atomically (§5, §6, §37, §86, §87)
+      description: |
+        All editable fields can be sent together (date, time slots, offering, type, swap, substitute,
+        justification), so that conflict validation sees the final state at once.
+        Rules: justification only by the requester (`403 JUSTIFICATION_OWNER_ONLY`); TEACHER does not edit
+        COMPLETED (`403 SUBSTITUTION_COMPLETED`); CONFIRMED + relevant change (§86) → WAITING_CONFIRMATION;
+        COMPLETED edited by ADMIN → WAITING_CONFIRMATION (M-06); in both cases `requires_reconfirmation = true`.
+        Changing the substitute follows §87; `substitute_teacher_id: null` removes the substitute (→ PENDING_SUBSTITUTE).
+        A new date cannot be before today (M-01); editing another field of a substitution already in the past
+        is allowed (R-05 approved). ACTIVITY_APPLICATION requires `has_activity_declaration: true` on every edit.
+        The requester does not change (M-08): `requester_id` does not exist here. A valid edit clears the review badge.
+        On a swap with dependents (P41 (a)), every relevant edit answers 409 DEPENDENT_SUBSTITUTION_EXISTS;
+        only the justification (its own route) remains free.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: '#/components/schemas/UpdateSubstitutionRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/substitute:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+      - $ref: '#/components/parameters/IfMatch'
+    put:
+      tags: [Substitutions]
+      operationId: changeSubstitute
+      summary: Sets or changes the substitute (§87); PATCH shortcut
+      description: |
+        Releases the locks of the previous one, validates and locks the new one, records SUBSTITUTE_CHANGED and notifies (the previous one
+        receives SUBSTITUTE_REMOVED). Someone who declined before can be designated again. In CLASS_SWAP the substitute is the
+        swap teacher and the body carries `class_swap` (M-03 rules). ACTIVITY_APPLICATION requires
+        `has_activity_declaration: true`. In COMPLETED, only ADMIN, and it goes back to WAITING_CONFIRMATION (M-06).
+        On a swap with dependents: 409 DEPENDENT_SUBSTITUTION_EXISTS (P41 (a)).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangeSubstituteRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+    delete:
+      tags: [Substitutions]
+      operationId: removeSubstitute
+      summary: Removes the substitute without designating another one (round 2 clarification)
+      description: |
+        Requester or ADMIN (COMPLETED: only ADMIN). Goes back to PENDING_SUBSTITUTE; in CLASS_SWAP the swap
+        side is undone. Releases the locks of the removed one, who receives SUBSTITUTE_REMOVED; the ADMINs receive
+        ADMIN_PENDING_SUBSTITUTE. Does not require the activity declaration (nobody is left to apply it).
+        On a swap with dependents: 409 DEPENDENT_SUBSTITUTION_EXISTS (P41 (a)).
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/justification:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    put:
+      tags: [Substitutions]
+      operationId: updateJustification
+      summary: Changes the justification; requester only (§6, §20)
+      description: |
+        Only in PENDING_SUBSTITUTE, WAITING_CONFIRMATION and CONFIRMED; in COMPLETED or CANCELLED,
+        `409 INVALID_STATUS_TRANSITION` (clarification). ACTIVITY_APPLICATION requires `has_activity_declaration: true`.
+        Stored in `private/details` (M-02). Does not produce a notification.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [justification]
+              additionalProperties: false
+              properties:
+                justification: { $ref: '#/components/schemas/Justification' }
+                has_activity_declaration:
+                  type: boolean
+                  description: Required and `true` in ACTIVITY_APPLICATION (declaration reconfirmed on every edit).
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/accept:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: acceptSubstitution
+      summary: Acceptance by the designated teacher or by an ADMIN on their behalf (§32, M-05)
+      description: |
+        Only in WAITING_CONFIRMATION (`409 INVALID_STATUS_TRANSITION`). TEACHER: only the designated one
+        (`403 NOT_DESIGNATED_SUBSTITUTE`). ADMIN: on behalf of the designated one; stores `confirmed_by_*` and the event with
+        `acting_for_id`, returns `acted_on_behalf = true` and the substitute receives ACTED_ON_YOUR_BEHALF.
+        Revalidates eligibility, regular lessons and other substitutions (§40.3, §40.4) over the effective schedule.
+        Allowed after the lesson date (clarification); in that case the next `tick` completes it.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/volunteer:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: volunteerForSubstitution
+      summary: '"Posso substituir": whoever is free takes a lesson without a substitute (V-10, C-41)'
+      description: |
+        Whoever is not the requester becomes the substitute of a PENDING_SUBSTITUTE ACTIVITY_APPLICATION, which goes
+        straight to CONFIRMED (no choice of the requester): the first to commit wins. No body; the version protection is
+        the same as the acceptance's (`If-Match`; a retry of the same user with the old version answers 200 with the
+        same result, ARQ-11). The requester's activity declaration stays. Errors, in this order:
+        - `412 VERSION_MISMATCH` when it changed since it was read (usually: someone else took it first);
+        - `409 INVALID_STATUS_TRANSITION` when it is no longer PENDING_SUBSTITUTE, or it is a CLASS_SWAP (out of V-10:
+          its swap side is the requester's choice);
+        - `422 SUBSTITUTE_NOT_ELIGIBLE` for the requester, an inactive user, or an ADMIN without a lesson in effect on
+          the date (M-07, D3);
+        - `422 DATE_IN_PAST` once its first time slot started, `422 NON_SCHOOL_DAY` when the date is no longer a
+          school day;
+        - `409 SCHEDULE_CONFLICT` when the volunteer has a lesson or another substitution at that time (§40.3, §40.4,
+          effective schedule), as in the acceptance.
+        Records the event SUBSTITUTE_VOLUNTEERED and sends SUBSTITUTE_VOLUNTEERED to the requester and every ADMIN
+        (matrix 16.1 row 35; never to the volunteer, N-03). The app shows the button only to a TEACHER (VOLUNTEER of
+        `contracts/fixtures/allowed-actions.json`); the API also takes an eligible ADMIN. In a multi-day absence each
+        lesson is a substitution of its own.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/decline:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: declineSubstitution
+      summary: Decline with a reason, by the designated teacher or by an ADMIN on their behalf (§35, M-05)
+      description: |
+        Reason required (technical cap of 1000, T-01). Records SUBSTITUTE_DECLINED (reason in the event and in `releases`, readable by the requester, the author and the ADMINs, P35),
+        removes the substitute, releases their locks and goes back to PENDING_SUBSTITUTE. In CLASS_SWAP the swap
+        side is undone (S-12). Allowed after the lesson date. ADMIN on behalf: `acted_on_behalf = true`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeclineRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: withdrawSubstitute
+      summary: The substitute withdraws after accepting (M-05)
+      description: |
+        Only the substitute themselves and only in CONFIRMED (`409 INVALID_STATUS_TRANSITION` in any other status). Only before the
+        start of the 1st time slot of the main side (P31); after that, `422 WITHDRAWAL_DEADLINE_PASSED`. Releases their
+        locks, goes back to PENDING_SUBSTITUTE (in CLASS_SWAP the swap side is undone), records
+        SUBSTITUTE_WITHDRAWN and notifies the requester and the ADMINs. On a swap with dependents, 409
+        DEPENDENT_SUBSTITUTION_EXISTS (P41 (a)). The ADMIN gets the same effect with DELETE .../substitute.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WithdrawRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { description: '`WITHDRAWAL_DEADLINE_PASSED`: the 1st time slot of the main side has already started (P31).', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: cancelSubstitution
+      summary: Cancels (never deletes) (§8, §38, §88)
+      description: |
+        Requester or ADMIN. COMPLETED only by ADMIN (§37). Releases all locks, records CANCELLED,
+        `cancelled_at`, `cancelled_by_id`, `cancellation_reason` and notifies the people involved (except the actor).
+        The automatic cancellation of M-13 uses `cancellation_reason_code = REQUESTER_DEACTIVATED`.
+        On a swap with dependents: 409 DEPENDENT_SUBSTITUTION_EXISTS, for the ADMIN too (P41 (a)).
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/substitutions/{substitution_id}/reopen:
+    parameters:
+      - $ref: '#/components/parameters/SubstitutionId'
+    post:
+      tags: [Substitutions]
+      operationId: reopenSubstitution
+      summary: Reopens a cancelled substitution (M-04)
+      description: |
+        Requester or ADMIN, only in CANCELLED. Runs every validation again. Fails with 422 (`DATE_IN_PAST`,
+        `NON_SCHOOL_DAY`, `REQUESTER_NOT_ELIGIBLE`, `LESSON_NOT_IN_REQUESTER_SCHEDULE` for every requester, C-05)
+        or 409 `SCHEDULE_CONFLICT` (rules 2, 5 and 6: requester or class). If the substitute or the swap
+        teacher can no longer take it (inactive, ineligible or busy), they are dropped and the response carries
+        `substitute_dropped = true` and the requester is notified (P38 approved). With substitute → WAITING_CONFIRMATION
+        (new acceptance); without → PENDING_SUBSTITUTE. The `cancelled_*` fields go to the REOPENED event and become null again.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { $ref: '#/components/responses/SubstitutionCommandOk' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/ScheduleConflictOrState' }
+        '412': { $ref: '#/components/responses/VersionMismatch' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+        '428': { $ref: '#/components/responses/PreconditionRequired' }
+
+  /v1/leaves:
+    post:
+      tags: [Leaves]
+      operationId: createLeave
+      summary: Records a multi-day absence, its lessons as substitutions (V-04, C-33)
+      description: |
+        TEACHER for themselves; ADMIN on behalf of any eligible teacher, as in `POST /v1/substitutions` (§19). The period
+        starts today or later (M-01) and lasts up to 30 days; its lessons come from the `schedule-occurrences` of the
+        period. Each lesson is created as `POST /v1/substitutions` would create it, with the §41 locks of its date, in its
+        own transaction, so one lesson never stops the others. Inside that transaction, with the locks it read (D4):
+        - a conflict of the requester or of the class on the lesson's own date (rules 2, 5 and 6, a duplicate), or a rule
+          of the lesson's own date and records (`NON_SCHOOL_DAY`, `LESSON_NOT_IN_REQUESTER_SCHEDULE`, `INACTIVE_REFERENCE`),
+          leaves it out: `FAILED`, even when the substitute fails too;
+        - otherwise, the substitute of an ACTIVITY_APPLICATION who cannot take it (rules 1, 3 and 4, or no longer
+          eligible) is dropped, and the lesson is created without them, in PENDING_SUBSTITUTE (`dropped = SUBSTITUTE`);
+        - otherwise, a swap that cannot be made turns the lesson into an ACTIVITY_APPLICATION without a substitute, in
+          PENDING_SUBSTITUTE, under the declaration of the absence (`dropped = SWAP`): the swap teacher's conflict or
+          eligibility, or anything on the swap side, namely its date (`NON_SCHOOL_DAY`), its records
+          (`INACTIVE_REFERENCE`), its rules (`SWAP_RULE_VIOLATION`, M-03) and the requester or the class on the swap date
+          (rule 7).
+        `problem` says why a teacher was dropped, and the teacher dropped is not notified. Instead of one notification per
+        lesson, each person gets one for the whole absence, counting only their lessons created (C-37).
+        The `Idempotency-Key` is required, and the absence's id derives from the user and the key, as
+        `idempotency_keys/{user_id}_{key}` does. Repeating it with the same body, also after the client stopped waiting,
+        answers for each lesson already created as the first time did (201, the same `leave`, and the same `dropped`,
+        teacher dropped and `problem`) and tries the `FAILED` ones again. The app tells the outcome by `leave` being null,
+        not by the status. Each person is notified only of lessons no earlier notice announced, so a repetition that
+        creates nothing new notifies nobody. After 24 h the key expires, and a lesson already created comes back `FAILED`
+        with `SCHEDULE_CONFLICT` and a `DUPLICATE_SUBSTITUTION` conflict.
+      parameters:
+        - $ref: '#/components/parameters/LeaveIdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLeaveRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: At least one lesson was created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateLeaveResult' }
+        '200':
+          description: No lesson was created; `leave` is null and each result says why.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreateLeaveResult' }
+        '400':
+          description: |
+            `VALIDATION_ERROR`: the body; a period over 30 days or ending before it starts; a lesson outside the period;
+            a swap lesson inside it (D5); the declaration not made (`ACTIVITY_DECLARATION_REQUIRED`). `errors[]` points to
+            the field, such as `lessons[2].class_swap.swap_date`.
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/ValidationProblem' } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422':
+          description: '`DATE_IN_PAST` on `start_date`, `REQUESTER_NOT_ELIGIBLE` or `IDEMPOTENCY_KEY_REUSED`.'
+          content: { application/problem+json: { schema: { $ref: '#/components/schemas/RuleProblem' } } }
+
+  /v1/leaves/{leave_id}/accept:
+    parameters:
+      - $ref: '#/components/parameters/LeaveId'
+    post:
+      tags: [Leaves]
+      operationId: acceptLeaveLessons
+      summary: The designated teacher accepts lessons of an absence at once (V-04, C-35)
+      description: |
+        Only for oneself: each item is accepted as `POST /v1/substitutions/{id}/accept` with its `version` as the
+        `If-Match`, in its own transaction that checks §40.3 and §40.4 again. A lesson that fails stays
+        WAITING_CONFIRMATION for an answer later. The ADMIN accepts on behalf (M-05) lesson by lesson, so an item the
+        caller is not designated for is `FAILED` with `NOT_DESIGNATED_SUBSTITUTE`, and one of another absence with
+        `NOT_FOUND`. A repeated `substitution_id` is a 400. The requester gets one SUBSTITUTE_ACCEPTED for the batch
+        (C-37); repeating the batch gives `DONE` again and notifies nobody twice, and a later batch notifies again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptLeaveRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: One result per item, in the order of `items`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveCommandResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/leaves/{leave_id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/LeaveId'
+    post:
+      tags: [Leaves]
+      operationId: cancelLeave
+      summary: Cancels the open lessons of an absence, with one reason (V-04, C-36)
+      description: |
+        Requester or ADMIN. Each lesson in PENDING_SUBSTITUTE, WAITING_CONFIRMATION or CONFIRMED is cancelled as
+        `POST /v1/substitutions/{id}/cancel`, in its own transaction; COMPLETED and CANCELLED ones are `SKIPPED` (the
+        ADMIN cancels a COMPLETED one, M-06, lesson by lesson), and one a swap depends on is `FAILED` with
+        `DEPENDENT_SUBSTITUTION_EXISTS` (P41 (a)). One SUBSTITUTION_CANCELLED to each substitute, to each ADMIN when a
+        lesson without a substitute was cancelled, and to the requester when an ADMIN cancelled (C-37). Repeating it gives
+        `DONE` again for what the same person cancelled with the same reason, and notifies nobody twice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CancelRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: One result per lesson of the absence, by date and start time.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveCommandResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/leaves/{leave_id}/justification:
+    parameters:
+      - $ref: '#/components/parameters/LeaveId'
+    put:
+      tags: [Leaves]
+      operationId: updateLeaveJustification
+      summary: Changes the justification of the open lessons of an absence; requester only (V-04, C-39)
+      description: |
+        As `PUT /v1/substitutions/{id}/justification` on each lesson in PENDING_SUBSTITUTE, WAITING_CONFIRMATION or
+        CONFIRMED, in its own transaction; COMPLETED and CANCELLED ones are `SKIPPED`. Only the requester: anyone else,
+        the ADMIN who recorded the absence on their behalf included, gets `403 JUSTIFICATION_OWNER_ONLY`, as on one lesson.
+        A lesson that already has this text is `DONE` without a new `version`. It asks for no new acceptance and notifies
+        nobody (row 33); the text stays in each lesson's `private/details` (M-02).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LeaveJustificationRequest' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: One result per lesson of the absence, by date and start time.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LeaveCommandResult' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/notifications/read-all:
+    post:
+      tags: [Notifications]
+      operationId: markAllNotificationsRead
+      summary: Marks all of the user's notifications as read
+      description: Marking a single one as read is done directly in Firestore (the Rules only allow `is_read`).
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '204': { description: OK }
+
+  /v1/dashboard:
+    get:
+      tags: [Reports]
+      operationId: getDashboard
+      summary: Indicators (§55–59). CANCELLED is not counted.
+      description: |
+        Approved definitions (DB-01, architecture section 16.5): reference = `substitution_date`; CLASS_SWAP counts 1;
+        CANCELLED is not counted; SEMESTER uses the active `academic_terms` (M-09) and the previous one is the previously
+        registered active term; WEEK/MONTH/YEAR compare with the previous calendar period; CUSTOM with the range of the same
+        length immediately before. SEMESTER without an active term → 422 ACADEMIC_TERM_NOT_CONFIGURED.
+        SEMESTER takes the term that contains the date; between two terms, the last one that began; and before the
+        first registered term, the first one. The first registered term compares with the range of the same length
+        right before it. A `teacher_id` that is no user → 400 INVALID_VALUE on `teacher_id`. Each bar of `series` covers a
+        `bucket` (C-23): a WEEK by DAY, a MONTH by WEEK (from the first day, then each Monday), a SEMESTER and a YEAR
+        by MONTH, and a CUSTOM range by DAY up to 31 days, by WEEK up to 26 weeks and by MONTH above that.
+      parameters:
+        - name: period
+          in: query
+          required: true
+          schema: { type: string, enum: [WEEK, MONTH, SEMESTER, YEAR, CUSTOM] }
+        - name: date_from
+          in: query
+          description: 'Required in CUSTOM. In the other periods, selects the period that contains the date (default: today).'
+          schema: { type: string, format: date }
+        - name: date_to
+          in: query
+          description: Only in CUSTOM.
+          schema: { type: string, format: date }
+        - { name: teacher_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: course_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: class_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: subject_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: substitution_type, in: query, schema: { $ref: '#/components/schemas/SubstitutionType' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dashboard' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/BusinessRuleViolation' }
+
+  /v1/dashboard/pending:
+    get:
+      tags: [Reports]
+      operationId: getDashboardPending
+      summary: The pending lines of the ADMIN hub (C-22). ADMIN only.
+      description: |
+        Each count follows the history filter its line opens: PENDING_SUBSTITUTE dated today or later; overdue,
+        PENDING_SUBSTITUTE and WAITING_CONFIRMATION dated before today (R-05); and "Review required" dated today or
+        later. The "semester not configured" line comes from `academic_terms`, which the app reads directly.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DashboardPending' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/exports/substitutions/summary:
+    get:
+      tags: [Reports]
+      operationId: getExportSummary
+      summary: Export count preview (same filters as the history)
+      parameters:
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: teacher_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: course_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: class_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: subject_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: status, in: query, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/SubstitutionStatus' } } }
+        - { name: include_cancelled, in: query, description: 'Includes CANCELLED (default true, answer 25). Ignored if status is given.', schema: { type: boolean, default: true } }
+        - { name: substitution_type, in: query, schema: { $ref: '#/components/schemas/SubstitutionType' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total_count]
+                properties:
+                  total_count: { type: integer, minimum: 0 }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/exports/substitutions.csv:
+    get:
+      tags: [Reports]
+      operationId: exportSubstitutionsCsv
+      summary: CSV export (§61, §62). ADMIN only.
+      description: |
+        UTF-8 with BOM, `;` separator [TECHNICAL DECISION: Excel pt-BR], quotes and line breaks escaped,
+        cells starting with `=`, `+`, `-`, `@`, TAB or CR prefixed with `'` (formula injection).
+        Columns: requester, substitute, course, class, subject, substitution_date, time_slots,
+        substitution_type, status, justification (the CSV is ADMIN-only, M-02), created_at, updated_at,
+        confirmed_by, cancelled_by, cancellation_reason, review_required, origin and, for CLASS_SWAP,
+        swap_teacher, swap_subject, swap_date, swap_time_slots. Names as they were at the time (snapshot). Header in pt-BR.
+        Includes CANCELLED by default (`include_cancelled = true`). No retroactive column (M-01).
+        Rows oldest first. Dates as dd/MM/yyyy, instants as dd/MM/yyyy HH:mm in America/Sao_Paulo, time slots as
+        HH:mm–HH:mm, and the modality, status, review, origin and automatic cancellation as pt-BR labels.
+      parameters:
+        - { name: date_from, in: query, schema: { type: string, format: date } }
+        - { name: date_to, in: query, schema: { type: string, format: date } }
+        - { name: teacher_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: course_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: class_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: subject_id, in: query, schema: { $ref: '#/components/schemas/ResourceId' } }
+        - { name: status, in: query, style: form, explode: true, schema: { type: array, items: { $ref: '#/components/schemas/SubstitutionStatus' } } }
+        - { name: include_cancelled, in: query, description: 'Includes CANCELLED (default true, answer 25). Ignored if status is given.', schema: { type: boolean, default: true } }
+        - { name: substitution_type, in: query, schema: { $ref: '#/components/schemas/SubstitutionType' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: CSV file.
+          headers:
+            Content-Disposition:
+              schema: { type: string, examples: ['attachment; filename="substituicoes_2026-10-01_2026-10-31.csv"'] }
+          content:
+            text/csv; charset=utf-8:
+              schema: { type: string }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/imports:
+    post:
+      tags: [Imports]
+      operationId: startImport
+      summary: Uploads the file and checks every line (nothing is written outside the job)
+      description: |
+        CSV only (M-10): UTF-8 with or without BOM; `;` as Excel in pt-BR writes it, or `,` when the header uses it;
+        quotes as in RFC 4180. The header is the one of `/v1/import-templates/{import_type}`, in any order and case:
+        the field names of the API, so each error lands on its column. One type per file, in dependency order;
+        references by natural key (e-mail, course acronym, class + year...), never by internal ID. Up to 10 MB and
+        5,000 lines (M8-8); blank lines are skipped and keep their numbers, and a cell over 2,000 characters is cut
+        and is a MAX_LENGTH error of its line. The app checks the size before sending:
+        Cloud Run refuses a body over 32 MiB before the API.
+        Each line is checked with the domain of the registration screens, against the database and the lines above
+        it, and gets `CREATE`, `UPDATE` (a known key with new descriptive fields) or `SKIP` (nothing to change).
+        The import never deactivates nor reactivates a record (M8-3).
+        - USERS: `name`, `email` (the key), `role` (TEACHER or ADMIN). Allowed domains only, and an active ADMIN
+          must remain (§7); a new line creates the authorization (M8-4).
+        - COURSES: `name`, `acronym` (the key). SUBJECTS: `name` (the key).
+        - TIME_SLOTS: `name`, `shift`, `start_time`, `end_time`, `order`; shift + start + end is the key (C-02),
+          and an import updates the name and the order.
+        - ACADEMIC_CALENDAR: `record_type` (TERM, HOLIDAY, RECESS or SCHOOL_SATURDAY), `year` and `semester` (TERM),
+          `start_date`, `end_date`, `description`, `follows_weekday` (SCHOOL_SATURDAY). A term is keyed by year +
+          semester and an import updates its dates; an event by type + dates, and an import updates its description.
+        - CLASSES: `course_acronym`, `name`, `year`, `semester`; course + name + year is the key, and an import
+          updates the semester.
+        - SUBJECT_OFFERINGS: the class (`course_acronym`, `class_name`, `class_year`) and `subject_name`, which are
+          the key. A
+          registered offering stays as it is, active or not.
+        - TEACHING_SCHEDULES: `teacher_email`, the offering, `weekday` (MONDAY to FRIDAY), the time slot (`shift`,
+          `start_time`, `end_time`), `valid_from` and `valid_until`. Teacher + offering + weekday + time slot +
+          `valid_from` is the key, and an import updates `valid_until`: a blank one leaves the lesson without an end,
+          and on a lesson already registered clears the end it had. Each lesson is checked for overlaps (M-11)
+          with the timetable of the database and the lines above it.
+        A natural key that matches nothing is a REFERENCE_NOT_FOUND of its column, whose message says what to import
+        first, and a new record that names an inactive one is an INACTIVE_REFERENCE (C-03).
+        - LEGACY_SUBSTITUTIONS (P19 approved, M8-5), the only way to record a date before today (M-01):
+          `requester_email`, the lesson (`course_acronym`, `class_name`, `class_year`, `subject_name`), `date`,
+          `shift` and `time_slots` (`07:30-08:20, 08:20-09:10`), `substitution_type` (ACTIVITY_APPLICATION or
+          CLASS_SWAP), `substitute_email`, for a CLASS_SWAP the swap side (`swap_subject_name` of the same class,
+          `swap_date`, `swap_time_slots`), `status`, `justification` and `cancellation_reason`. Only dates before
+          today (DATE_NOT_IN_PAST otherwise) and only COMPLETED, with its substitute, or CANCELLED, with its reason
+          (STATUS_NOT_ALLOWED otherwise); the requester is never the substitute (REQUESTER_IS_SUBSTITUTE), and a swap
+          keeps the shape of M-03 (the SWAP_* codes on its columns). Requester +
+          class + date + time slots is the key, and one already registered is SKIP. Inactive records are accepted,
+          and the names are the ones of the database at the import. Nothing is checked for conflicts nor against the
+          timetable of the time, nothing is locked or notified, and the substitution has `origin` IMPORT.
+        An invalid file (encoding, CSV format, a line with more cells than the header, header, no lines, over 10 MB or
+        over 5,000 lines) answers 400 VALIDATION_ERROR on `file` with the pt-BR `message` the app shows as it is,
+        and no job is created (C-24).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, import_type]
+              properties:
+                file: { type: string, contentMediaType: application/octet-stream }
+                import_type: { $ref: '#/components/schemas/ImportType' }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '201':
+          description: Job created and validated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportJob' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /v1/imports/{import_id}:
+    parameters:
+      - { name: import_id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    get:
+      tags: [Imports]
+      operationId: getImport
+      summary: Import job state
+      description: The counts and the first 20 lines (`preview`). An unknown id → 404.
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/ImportJob' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/imports/{import_id}/rows:
+    parameters:
+      - { name: import_id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    get:
+      tags: [Imports]
+      operationId: listImportRows
+      summary: Validated rows, with errors per column
+      description: |
+        By line number; `only_errors` keeps the lines with errors. `next_cursor` goes back as `cursor` for the next
+        page, and is null on the last one.
+      parameters:
+        - { name: only_errors, in: query, schema: { type: boolean, default: false } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ImportRow' } }
+                  next_cursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/imports/{import_id}/confirm:
+    parameters:
+      - { name: import_id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    post:
+      tags: [Imports]
+      operationId: confirmImport
+      summary: Confirms and persists (idempotent by the natural key of each row)
+      description: |
+        All or nothing (P18 approved): the lines not written yet are checked again against the database of now,
+        because it may have changed since the upload; with any invalid line, `409 IMPORT_HAS_ERRORS`, the lines show
+        their errors and nothing is written. Each line is then an upsert by its natural key through the use case of
+        its record, which keeps the counters, `teacher_directory`, `grid_locks` and the M-12 revalidation of
+        imported timetables and calendars. The job is CONFIRMED while it writes and COMPLETED at the end.
+        A write that stops it (the database changed between the check and the write, or a service is unavailable)
+        answers that error and leaves the job FAILED; confirming it again continues where it stopped without
+        duplicating anything, as does a job CONFIRMED for more than 5 minutes, whose request is gone (C-24).
+        Repeating the `Idempotency-Key` of the confirmation that completed the job returns the job.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'Persisted within the request (no work after the response, ARQ-02). Final summary in the ImportJob.', content: { application/json: { schema: { $ref: '#/components/schemas/ImportJob' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: '`IMPORT_HAS_ERRORS` (there are invalid lines; P18 approved) or `INVALID_STATUS_TRANSITION` (the job is completed, or another confirmation is writing it).', content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } } }
+
+  /v1/import-templates/{import_type}:
+    get:
+      tags: [Imports]
+      operationId: getImportTemplate
+      summary: Spreadsheet template per type
+      description: |
+        UTF-8 with BOM, `;` and CRLF, as Excel opens it: the header and one example line. `Content-Disposition`
+        names it `modelo_<tipo>.csv`. A type not available yet → 400 on `import_type`.
+      parameters:
+        - { name: import_type, in: path, required: true, schema: { $ref: '#/components/schemas/ImportType' } }
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'Spreadsheet template.', content: { text/csv; charset=utf-8: { schema: { type: string } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /internal/jobs/tick:
+    post:
+      tags: [Internal jobs]
+      operationId: runTick
+      summary: Automatic completion (§36), notification retries and pending maintenance tasks (M-12, M-13). Every 15 min.
+      description: |
+        Only Cloud Scheduler, with an OIDC token of its service account whose audience is the service URL: any other
+        token answers 401 and another account 403. Completes each CONFIRMED substitution whose last time slot has ended,
+        with or without the review badge, which leaves with it (M7-1), and nobody is notified. Resumes the maintenance
+        tasks a request left PENDING, sweeps the dependency index of the swaps (R3-ARQ-03), evaluates the achievements of
+        the participants of what it completed (C-30; the first runs after the release evaluate every user without
+        notifying) and resends the push still PENDING (up to 5 attempts). Each part has a time budget; what is left
+        waits for the next run.
+      security:
+        - schedulerOidc: []
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/JobResult' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /internal/jobs/daily-reminder:
+    post:
+      tags: [Internal jobs]
+      operationId: runDailyReminder
+      summary: Daily reminder (§52.6), at 06:30, for the day's CONFIRMED substitutions; does not run on days without lessons (N-02 approved).
+      description: |
+        Only Cloud Scheduler, as in the tick. A `DAILY_REMINDER` to the requester and the substitute of each CONFIRMED
+        substitution of the day, and on both days of a CLASS_SWAP. Each reminder has a fixed id for its person,
+        substitution and day, so running the job again writes nothing new. When the day does not finish, because the
+        job's 120 s ran out or a reminder failed, it answers 503 `SERVICE_UNAVAILABLE` and Cloud Scheduler retries it;
+        the retry sends only the rest (C-28).
+      security:
+        - schedulerOidc: []
+      responses:
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '426': { $ref: '#/components/responses/AppVersionUnsupported' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '200': { description: 'OK', content: { application/json: { schema: { $ref: '#/components/schemas/JobResult' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/UnexpectedError' }
+
+components:
+  securitySchemes:
+    firebaseIdToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Firebase ID token (Google Sign-In). Verified with the Firebase Admin SDK.
+    schedulerOidc:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Google OIDC token issued to the Cloud Scheduler service account (audience = service URL).
+
+  parameters:
+    UserId: { name: user_id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    ResourceId: { name: id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    SubstitutionId: { name: substitution_id, in: path, required: true, schema: { $ref: '#/components/schemas/ResourceId' } }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: |
+        `"<version>"` shown on screen. Missing → 428; different → 412. In accept, decline, withdraw,
+        cancel and reopen, if the current state is already the result intended by the same actor
+        (retry after a success), the response is 200 with the current state (ARQ-11, C-06).
+      schema: { type: string, examples: ['"3"'] }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: UUID generated when the form opens. Repeating it with the same body returns the same result.
+      schema: { type: string, format: uuid }
+    LeaveIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID generated when the absence's summary opens and kept for its retries; the absence's id derives from the user and this key (C-33).
+      schema: { type: string, format: uuid }
+    LeaveId:
+      name: leave_id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/ResourceId' }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor returned in `next_cursor`.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+
+  headers:
+    ETag:
+      description: '`"<version>"` of the substitution.'
+      schema: { type: string }
+
+  responses:
+    Unauthenticated:
+      description: '`UNAUTHENTICATED`: token missing, invalid or expired.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Forbidden:
+      description: |
+        `USER_INACTIVE`, `USER_NOT_AUTHORIZED`, `FORBIDDEN`, `FORBIDDEN_REQUESTER`,
+        `JUSTIFICATION_OWNER_ONLY`, `SUBSTITUTION_COMPLETED` or `NOT_DESIGNATED_SUBSTITUTE`.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    NotFound:
+      description: '`NOT_FOUND`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    ValidationError:
+      description: '`VALIDATION_ERROR` with `errors[]`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/ValidationProblem' } } }
+    ScheduleConflictOrState:
+      description: |
+        `SCHEDULE_CONFLICT` (with `conflicts[]`), `DEPENDENT_SUBSTITUTION_EXISTS` (P41 (a): another substitution depends
+        on this swap; one entry in `conflicts[]` per dependent, with `code = DEPENDENT_SUBSTITUTION`),
+        `INVALID_STATUS_TRANSITION` or `INACTIVE_REFERENCE`.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/ConflictProblem' } } }
+    DuplicateOrInactive:
+      description: '`DUPLICATE_RESOURCE` or `INACTIVE_REFERENCE`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    InactiveReference:
+      description: '`INACTIVE_REFERENCE`: reference to an inactive record.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    Duplicate:
+      description: '`DUPLICATE_RESOURCE`: another record, active or inactive, already has this natural key.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    VersionMismatch:
+      description: '`VERSION_MISMATCH`: the substitution changed since it was read. Reload.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    PreconditionRequired:
+      description: '`PRECONDITION_REQUIRED`: the If-Match header is missing.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    AcademicDeactivationImpactOk:
+      description: |
+        How many PENDING_SUBSTITUTE, WAITING_CONFIRMATION and CONFIRMED substitutions dated >= today reference the
+        item. On deactivation, they receive the "Review required" badge (`INACTIVE_REFERENCE`) and are not cancelled (P40).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [future_substitutions_count]
+            properties:
+              future_substitutions_count: { type: integer, minimum: 0 }
+    BusinessRuleViolation:
+      description: |
+        Business rule (ADR-015): `DATE_IN_PAST` (M-01), `NON_SCHOOL_DAY` (M-09), `REQUESTER_NOT_ELIGIBLE`,
+        `SUBSTITUTE_NOT_ELIGIBLE` (M-07), `LESSON_NOT_IN_REQUESTER_SCHEDULE` (M-08) or `SWAP_RULE_VIOLATION` (M-03).
+        `errors[]` points to the field when there is one.
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/RuleProblem' } } }
+    BusinessRuleOrIdempotency:
+      description: 'A business rule (see BusinessRuleViolation) or `IDEMPOTENCY_KEY_REUSED`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/RuleProblem' } } }
+    TeachingScheduleConflict:
+      description: '`TEACHING_SCHEDULE_CONFLICT` (M-11) with `conflicts[]`, or `INACTIVE_REFERENCE`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/TeachingScheduleConflictProblem' } } }
+    CalendarConflict:
+      description: '`ACADEMIC_TERM_CONFLICT` (term overlapping, out of order or third in the year; school Saturday on a holiday or recess) or `DUPLICATE_RESOURCE`.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    RateLimited:
+      description: '`RATE_LIMITED`.'
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    AppVersionUnsupported:
+      description: '`APP_VERSION_UNSUPPORTED`: app version below the minimum (screen AUTH-06). Any route.'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    UnexpectedError:
+      description: '`INTERNAL_ERROR` or `SERVICE_UNAVAILABLE` (no stack trace).'
+      content: { application/problem+json: { schema: { $ref: '#/components/schemas/Problem' } } }
+    SubstitutionCommandOk:
+      description: Command applied. New state and whether a new acceptance was required.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SubstitutionCommandResult' }
+
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status, version, time, firestore]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+          description: Overall status. `DOWN` whenever Firestore is `DOWN`.
+        version: { type: string, description: 'Build version of the API.', examples: ['0.1.0'] }
+        time: { type: string, format: date-time, description: 'Server time (RFC 3339, UTC).' }
+        firestore:
+          type: string
+          enum: [UP, DOWN]
+          description: Result of reading the `system/health` document.
+    Problem:
+      type: object
+      description: |
+        RFC 9457 problem details. The app chooses the message shown to the user only from `code`
+        (plus `errors[]` and `conflicts[]` when present), never from `title` or `detail`
+        (architecture section 10.6, ADR-011).
+
+        The response status is always the catalog status of its `code`. Framework statuses without a
+        code of their own are normalized: 405 is answered as 404 `NOT_FOUND` without the `Allow`
+        header, and 406 and 415 as 400 `VALIDATION_ERROR`.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: '`urn:subdoc:problem:<code-in-kebab-case>`'
+          examples: ['urn:subdoc:problem:schedule-conflict']
+        title: { type: string, description: Stable summary in pt-BR. }
+        status: { type: integer }
+        detail: { type: string, description: Optional technical explanation in English for logs and debugging. Never shown to the user. }
+        instance: { type: string, format: uri-reference }
+        code: { $ref: '#/components/schemas/ProblemCode' }
+        trace_id: { $ref: '#/components/schemas/ResourceId' }
+    ValidationProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items: { $ref: '#/components/schemas/FieldError' }
+    ConflictProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            conflicts:
+              type: array
+              items: { $ref: '#/components/schemas/Conflict' }
+            current_status: { $ref: '#/components/schemas/SubstitutionStatus' }
+    RuleProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            errors:
+              type: array
+              items: { $ref: '#/components/schemas/FieldError' }
+    TeachingScheduleConflictProblem:
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            conflicts:
+              type: array
+              items: { $ref: '#/components/schemas/TeachingScheduleConflictItem' }
+    TeachingScheduleConflictItem:
+      type: object
+      required: [side, weekday, start_time, end_time]
+      description: Timetable lesson that blocks the record (M-11).
+      properties:
+        side: { type: string, enum: [TEACHER, CLASS], description: 'TEACHER = the same teacher in another place; CLASS = another teacher in the same class.' }
+        conflicting_teaching_schedule_id: { $ref: '#/components/schemas/ResourceId' }
+        teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        teacher_name: { type: string }
+        class_id: { $ref: '#/components/schemas/ResourceId' }
+        class_name: { type: string }
+        subject_name: { type: string }
+        weekday: { $ref: '#/components/schemas/Weekday' }
+        time_slot_name: { type: string }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        valid_from: { type: [string, 'null'], format: date }
+        valid_until: { type: [string, 'null'], format: date }
+    FieldError:
+      type: object
+      required: [field, code, message]
+      properties:
+        field: { type: string, examples: ['justification', 'time_slot_ids[1]', 'class_swap.swap_date'] }
+        code:
+          type: string
+          enum: [REQUIRED, MAX_LENGTH, INVALID_FORMAT, INVALID_VALUE, UNKNOWN_FIELD, DUPLICATE_TIME_SLOT,
+                 ACTIVITY_DECLARATION_REQUIRED, INVALID_EMAIL_DOMAIN, START_NOT_BEFORE_END,
+                 DATE_IN_PAST, NON_SCHOOL_DAY, LESSON_NOT_IN_REQUESTER_SCHEDULE, REQUESTER_NOT_ELIGIBLE,
+                 SUBSTITUTE_NOT_ELIGIBLE, SWAP_DIFFERENT_CLASS, SWAP_LESSON_NOT_IN_SCHEDULE, SWAP_DATE_TOO_FAR,
+                 SWAP_TOO_MANY_TIME_SLOTS, SWAP_DATE_BEFORE_ORIGINAL, SWAP_OVERLAPS_ORIGINAL,
+                 SCHOOL_SATURDAY_NOT_SATURDAY, TERM_DATES_INVALID]
+        message: { type: string, description: Technical explanation in English. Never shown to the user; the app uses `code`. }
+    Conflict:
+      type: object
+      required: [code, side, message]
+      properties:
+        code: { $ref: '#/components/schemas/ConflictCode' }
+        side: { type: string, enum: [MAIN, SWAP] }
+        message: { type: string, description: Technical explanation in English. Never shown to the user; the app uses `code` and the fields below. }
+        date: { type: string, format: date }
+        time_slot_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        time_slot_name: { type: [string, 'null'] }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        teacher_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        teacher_name: { type: [string, 'null'] }
+        class_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        class_name: { type: [string, 'null'] }
+        subject_name:
+          type: [string, 'null']
+          description: The subject of the regular lesson in `SUBSTITUTE_REGULAR_CLASS_CONFLICT` (rule 4, C-10); null otherwise.
+        conflicting_substitution_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The other substitution; null for a regular lesson (rule 4).
+    ProblemCode:
+      type: string
+      enum: [VALIDATION_ERROR, UNAUTHENTICATED, EMAIL_DOMAIN_NOT_ALLOWED, USER_NOT_AUTHORIZED, USER_INACTIVE,
+             FORBIDDEN, FORBIDDEN_REQUESTER, JUSTIFICATION_OWNER_ONLY, SUBSTITUTION_COMPLETED,
+             NOT_DESIGNATED_SUBSTITUTE, NOT_FOUND, SCHEDULE_CONFLICT, INVALID_STATUS_TRANSITION, LAST_ADMIN,
+             EMAIL_ALREADY_AUTHORIZED, ACCOUNT_LINK_CONFLICT, DUPLICATE_RESOURCE, INACTIVE_REFERENCE,
+             VERSION_MISMATCH, IDEMPOTENCY_KEY_REUSED, APP_VERSION_UNSUPPORTED, PRECONDITION_REQUIRED,
+             RATE_LIMITED, PAYLOAD_TOO_LARGE, INTERNAL_ERROR, SERVICE_UNAVAILABLE,
+             DATE_IN_PAST, NON_SCHOOL_DAY, LESSON_NOT_IN_REQUESTER_SCHEDULE, REQUESTER_NOT_ELIGIBLE,
+             SUBSTITUTE_NOT_ELIGIBLE, SWAP_RULE_VIOLATION, ACADEMIC_TERM_NOT_CONFIGURED,
+             TEACHING_SCHEDULE_CONFLICT, ACADEMIC_TERM_CONFLICT, IMPORT_HAS_ERRORS, DEPENDENT_SUBSTITUTION_EXISTS,
+             WITHDRAWAL_DEADLINE_PASSED]
+
+    ResourceId:
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+      description: Document ID. The pattern forbids '/' (path injection in the Firestore SDK, ARQ-07).
+    LocalDate: { type: string, format: date, examples: ['2026-10-14'] }
+    LocalTime: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', examples: ['08:20'] }
+    Justification:
+      type: string
+      minLength: 1
+      maxLength: 255
+      pattern: '\S'
+      description: Required, no leading or trailing spaces, up to 255 characters (code points) (§20). Must have at least one visible character.
+    Reason:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      pattern: '\S'
+      description: Reason (decline, withdrawal, cancellation). No rule limit; technical cap of 1000 characters (T-01). No leading or trailing spaces, at least one visible character.
+    Role: { type: string, enum: [TEACHER, ADMIN] }
+    SubstitutionStatus: { type: string, enum: [PENDING_SUBSTITUTE, WAITING_CONFIRMATION, CONFIRMED, COMPLETED, CANCELLED] }
+    SubstitutionType: { type: string, enum: [CLASS_SWAP, ACTIVITY_APPLICATION] }
+    Shift: { type: string, enum: [MORNING, AFTERNOON, EVENING] }
+    Weekday: { type: string, enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY] }
+    DevicePlatform: { type: string, enum: [ANDROID, IOS] }
+    NotificationType:
+      type: string
+      description: |
+        The types of matrix 16.1 (push only, E-02); the app picks the icon of each one (UX 3.3). ACHIEVEMENT_UNLOCKED and
+        LEVEL_UP (C-32) come from the tick, one to each user an evaluation unlocks something for: LEVEL_UP when the only
+        news is a level, ACHIEVEMENT_UNLOCKED otherwise (a level together with another achievement included).
+        V-10 (C-41): SUBSTITUTE_NEEDED (row 34) goes, right after a lesson is left without a substitute, to the teachers
+        free at that time (the criterion of the candidates, M-07), except the requester, whoever acted, whoever just
+        left that lesson and the ADMINs (who get ADMIN_PENDING_SUBSTITUTE); only for an ACTIVITY_APPLICATION that has
+        not started, and only to someone with a device registered with `app_version` 1.1.0 or newer. In a multi-day
+        absence, a person free for two or more of its lessons gets one, with `leave_id`. SUBSTITUTE_VOLUNTEERED (row 35)
+        goes to the requester and every ADMIN when someone takes a lesson with "Posso substituir". An app that does not
+        know a type shows the bell.
+        V-11 (C-42): SUBSTITUTION_STARTING_SOON (row 36) comes from the tick to whoever gives a lesson of a CONFIRMED
+        substitution whose first time slot starts within the hour, so it arrives 60 to 45 min before: the substitute, and
+        in a CLASS_SWAP each teacher on the day of the lesson they give in the other's place. Never for a lesson that
+        starts by 07:45 (the 06:30 DAILY_REMINDER covers it), nor when the confirmation is less than 15 min old. One per
+        person, substitution and day.
+      enum: [SUBSTITUTE_REQUESTED, SUBSTITUTE_ACCEPTED, SUBSTITUTE_DECLINED, SUBSTITUTION_UPDATED, SUBSTITUTION_CANCELLED,
+             DAILY_REMINDER, ADMIN_NEW_SUBSTITUTION, ADMIN_PENDING_SUBSTITUTE, SUBSTITUTE_WITHDRAWN, SUBSTITUTION_REOPENED,
+             SUBSTITUTE_REMOVED, REVIEW_REQUIRED, SUBSTITUTION_AUTO_CANCELLED, SUBSTITUTION_CREATED_FOR_YOU,
+             ACTED_ON_YOUR_BEHALF, ACHIEVEMENT_UNLOCKED, LEVEL_UP, SUBSTITUTE_NEEDED, SUBSTITUTE_VOLUNTEERED,
+             SUBSTITUTION_STARTING_SOON]
+    Notification:
+      description: |
+        Document at `notifications/{id}` (§78, C-20), read directly from Firestore by its owner only: the tab lists
+        `user_id == me` ordered by `created_at` descending, and the counter counts `is_read == false` (up to 99). The app
+        marks one as read by writing only `is_read = true` and `read_at = serverTimestamp()`; "Mark all as read" is
+        `POST /v1/notifications/read-all`. The API writes the title and the message in Brazilian Portuguese, never with a
+        justification or a reason (M-02, P35). A TTL policy removes it at `expires_at`, 12 months after `created_at`
+        (N-04). The document also has a technical `delivery` map (push status and retries) that the app ignores. In
+        ACHIEVEMENT_UNLOCKED and LEVEL_UP (C-32), `substitution_id` is the substitution whose completion unlocked them,
+        which the user took part in, so an app older than C-32 still opens something it can read.
+        A bulk action on a multi-day absence (V-04, C-37) writes one notification per person instead of one per lesson,
+        of the type of today, with `leave_id`:
+        - the creation: SUBSTITUTE_REQUESTED to each substitute; SUBSTITUTION_CREATED_FOR_YOU to the requester an ADMIN
+          recorded it for; to each ADMIN, ADMIN_PENDING_SUBSTITUTE when a lesson has no substitute and
+          ADMIN_NEW_SUBSTITUTION otherwise;
+        - the bulk accept: SUBSTITUTE_ACCEPTED to the requester;
+        - the cancellation of the absence: SUBSTITUTION_CANCELLED to each substitute, to each ADMIN when a lesson without a
+          substitute was cancelled, and to the requester when an ADMIN cancelled;
+        - lessons left without a substitute (V-10): SUBSTITUTE_NEEDED to each free person with two or more of them.
+        Its `substitution_id` is the recipient's first lesson among those, so an app older than C-37 opens that lesson.
+      type: object
+      required: [user_id, substitution_id, type, title, message, is_read, read_at, created_at, expires_at]
+      properties:
+        user_id: { $ref: '#/components/schemas/ResourceId' }
+        substitution_id: { $ref: '#/components/schemas/ResourceId' }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        title: { type: string }
+        message: { type: string }
+        is_read: { type: boolean }
+        read_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        achievement_code:
+          description: |
+            ACHIEVEMENT_UNLOCKED only, when the completion unlocked exactly one achievement that is not a level: the app
+            opens its detail. Otherwise null or absent, and the app opens the Achievements screen (C-32).
+          oneOf:
+            - $ref: '#/components/schemas/AchievementCode'
+            - type: 'null'
+        leave_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The multi-day absence of a notification about many of its lessons (C-37); the app opens the absence. Null or absent otherwise.
+    PushData:
+      description: |
+        The `data` of every push (C-19), sent by FCM with a `notification` that has the title and the message of the
+        document, on the Android channel `substitutions` with high priority; SUBSTITUTE_NEEDED goes on its own channel
+        `substitute-needed` (V-10), which the app 1.1.0 creates, so a user can silence only it. A tap opens `substitutions/{substitution_id}`
+        and marks `notifications/{notification_id}` as read. A push may arrive more than once (ARQ-13), so the app drops a
+        `notification_id` it already showed, and one whose `recipient_id` is not the signed-in user (a shared device,
+        after a logout). ACHIEVEMENT_UNLOCKED and LEVEL_UP open the detail of `achievement_code` when it is present,
+        otherwise the Achievements screen (C-32). A push with `leave_id` opens that multi-day absence (C-37).
+      type: object
+      required: [notification_id, substitution_id, type, recipient_id]
+      properties:
+        notification_id: { $ref: '#/components/schemas/ResourceId' }
+        substitution_id: { $ref: '#/components/schemas/ResourceId' }
+        type: { $ref: '#/components/schemas/NotificationType' }
+        recipient_id: { $ref: '#/components/schemas/ResourceId' }
+        achievement_code:
+          $ref: '#/components/schemas/AchievementCode'
+          description: As in the document; absent when it is null there.
+        leave_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: As in the document; absent when it is null there.
+    AchievementCode:
+      type: string
+      description: |
+        The achievements of V-03 (C-30); the app has the name, rule, icon and group of each. A lesson taken is counted
+        as in `GET /v1/me/achievements`, and every day and time is in America/Sao_Paulo. FIRST_SUBSTITUTION: the first
+        lesson taken. FIRST_SWAP: the first CLASS_SWAP, either side. LEVEL_BRONZE, LEVEL_SILVER, LEVEL_GOLD and
+        LEVEL_DIAMOND: 5, 10, 25 and 50 periods taken. LIFESAVER, LAST_MINUTE and QUICK_RESPONSE are the substitute's
+        only (in a CLASS_SWAP, the swap teacher): LIFESAVER, picked, by the requester or an ADMIN, as the substitute of
+        one waiting for a substitute (PENDING_SUBSTITUTE); LAST_MINUTE, accepted on the day of the lesson, also by an
+        ADMIN on their behalf; QUICK_RESPONSE, accepted less than 1 hour after being picked, by the substitute
+        themself, not by an ADMIN on their behalf (M-05). SUPPORT_NETWORK: lessons of 5 different colleagues.
+        MULTI_COURSE: lessons of 3 different courses. ALL_SHIFTS: lessons in the morning, the afternoon and the evening.
+        SATURDAY_CLASS: a lesson on a Saturday. PLANNER: the requester created it themself (not an ADMIN on their
+        behalf) 7 days or more before the lesson.
+      enum: [FIRST_SUBSTITUTION, FIRST_SWAP, LEVEL_BRONZE, LEVEL_SILVER, LEVEL_GOLD, LEVEL_DIAMOND, LIFESAVER,
+             LAST_MINUTE, QUICK_RESPONSE, SUPPORT_NETWORK, MULTI_COURSE, ALL_SHIFTS, SATURDAY_CLASS, PLANNER]
+    AchievementLevel: { type: string, enum: [BRONZE, SILVER, GOLD, DIAMOND] }
+    Achievements:
+      type: object
+      required: [total_periods, level, levels, achievements]
+      properties:
+        total_periods: { type: integer, minimum: 0, description: The periods taken. }
+        level:
+          description: The highest level ever reached, which never drops (V-03); null before Bronze.
+          oneOf:
+            - $ref: '#/components/schemas/AchievementLevel'
+            - type: 'null'
+        levels:
+          type: array
+          description: Each level and the periods it needs, from the lowest (5, 10, 25 and 50).
+          items: { $ref: '#/components/schemas/AchievementLevelThreshold' }
+        achievements:
+          type: array
+          items: { $ref: '#/components/schemas/Achievement' }
+    AchievementLevelThreshold:
+      type: object
+      required: [level, min_periods]
+      properties:
+        level: { $ref: '#/components/schemas/AchievementLevel' }
+        min_periods: { type: integer, minimum: 1 }
+    Achievement:
+      type: object
+      required: [code, unlocked_at, progress, shifts_done, unlocked_by, celebrated, from_history]
+      properties:
+        code: { $ref: '#/components/schemas/AchievementCode' }
+        unlocked_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the completion that unlocked it happened; null while locked.
+        progress:
+          description: |
+            The levels, SUPPORT_NETWORK, MULTI_COURSE and ALL_SHIFTS, with `current` capped at `target`; null on the
+            others, which one substitution unlocks.
+          oneOf:
+            - $ref: '#/components/schemas/AchievementProgress'
+            - type: 'null'
+        shifts_done:
+          type: [array, 'null']
+          description: ALL_SHIFTS only, the shifts of the lessons taken; null on the others.
+          items: { $ref: '#/components/schemas/Shift' }
+        unlocked_by:
+          description: The lesson whose completion unlocked it; null while locked.
+          oneOf:
+            - $ref: '#/components/schemas/UnlockingLesson'
+            - type: 'null'
+        celebrated:
+          type: boolean
+          description: |
+            The celebration sheet already showed it. The sheet shows the unlocked ones where this is false; a locked
+            one is false too.
+        from_history:
+          type: boolean
+          description: |
+            Unlocked at the release, by the substitutions completed before it, without a notification (sheet 4d).
+    AchievementProgress:
+      type: object
+      required: [current, target]
+      properties:
+        current: { type: integer, minimum: 0 }
+        target: { type: integer, minimum: 1 }
+    UnlockingLesson:
+      type: object
+      description: |
+        The user's lesson in the substitution whose completion unlocked the achievement, as it was then; it never names a
+        colleague. It is the lesson the user took (in a CLASS_SWAP, for the requester, the one given back on the swap
+        side), or, for PLANNER, the one the user asked a substitute for. The substitution still opens after an ADMIN's
+        edit leaves the user out of it (M-06): every valid user reads the substitutions.
+      required: [substitution_id, date, start_time, end_time, subject_name, class_name]
+      properties:
+        substitution_id: { $ref: '#/components/schemas/ResourceId' }
+        date: { type: string, format: date }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        subject_name: { type: string }
+        class_name: { type: string }
+    CelebratedAchievementsRequest:
+      type: object
+      required: [codes]
+      additionalProperties: false
+      properties:
+        codes:
+          type: array
+          minItems: 1
+          maxItems: 14
+          items: { $ref: '#/components/schemas/AchievementCode' }
+    ConflictCode:
+      type: string
+      enum: [REQUESTER_IS_SUBSTITUTE, REQUESTER_SCHEDULE_CONFLICT, SUBSTITUTE_SCHEDULE_CONFLICT,
+             SUBSTITUTE_REGULAR_CLASS_CONFLICT, CLASS_SCHEDULE_CONFLICT, DUPLICATE_SUBSTITUTION,
+             DEPENDENT_SUBSTITUTION]
+    ImportType:
+      type: string
+      description: In dependency order (M-10, architecture section 7.3).
+      enum: [USERS, COURSES, SUBJECTS, TIME_SLOTS, ACADEMIC_CALENDAR, CLASSES, SUBJECT_OFFERINGS,
+             TEACHING_SCHEDULES, LEGACY_SUBSTITUTIONS]
+    CalendarEventType: { type: string, enum: [HOLIDAY, RECESS, SCHOOL_SATURDAY] }
+    ReviewReasonCode:
+      type: string
+      enum: [REQUESTER_IS_SUBSTITUTE, REQUESTER_SCHEDULE_CONFLICT, SUBSTITUTE_SCHEDULE_CONFLICT,
+             SUBSTITUTE_REGULAR_CLASS_CONFLICT, CLASS_SCHEDULE_CONFLICT, DUPLICATE_SUBSTITUTION,
+             LESSON_NOT_IN_REQUESTER_SCHEDULE, SWAP_LESSON_NOT_IN_SCHEDULE, NON_SCHOOL_DAY, INACTIVE_REFERENCE,
+             DEPENDENCY_LOST, PARTICIPANT_DEACTIVATED]
+      description: SWAP_LESSON_NOT_IN_SCHEDULE is the swap lesson that left the swap teacher's timetable (C-12).
+
+    Me:
+      type: object
+      required: [id, name, email, role, is_active]
+      properties:
+        id: { $ref: '#/components/schemas/ResourceId' }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        is_active: { type: boolean }
+        photo_url: { type: [string, 'null'], format: uri }
+        can_substitute: { type: boolean, description: 'M-07: active TEACHER, or active ADMIN with a timetable.' }
+        has_schedule: { type: boolean, description: 'Has an active lesson in the timetable (M-08: a TEACHER only records lessons from their own timetable).' }
+        terms_acceptance:
+          description: The last acceptance of the terms (C-40). Null or absent when the user has not accepted any version.
+          oneOf:
+            - { $ref: '#/components/schemas/TermsAcceptance' }
+            - { type: 'null' }
+    TermsAcceptance:
+      type: object
+      required: [version, accepted_at]
+      properties:
+        version: { $ref: '#/components/schemas/TermsVersion' }
+        accepted_at: { type: string, format: date-time, description: The server's clock when the user accepted. }
+    TermsAcceptanceRequest:
+      type: object
+      required: [version]
+      properties:
+        version: { $ref: '#/components/schemas/TermsVersion' }
+    TermsVersion:
+      type: string
+      pattern: '^[0-9A-Za-z._-]{1,32}$'
+      description: The version of the text the app carries. Outside this format, `VALIDATION_ERROR` on the field `version`.
+      example: '1.0'
+    UserDeactivationImpact:
+      type: object
+      required: [requester_open_count, requester_past_kept_count, substitute_open_count, substitute_past_kept_count, dependents_flagged_count]
+      description: Effect of the M-13 cascade (architecture section 7.4). The "already happened" mark = start of the 1st time slot of the main side (P39, R3-ARQ-08); what has already started is not cancelled.
+      properties:
+        requester_open_count:
+          type: integer
+          minimum: 0
+          description: Open ones that have not started yet, where the person is the requester; they will be cancelled (REQUESTER_DEACTIVATED).
+        requester_past_kept_count:
+          type: integer
+          minimum: 0
+          description: "Open ones where the person is the requester and that have already started; they stay as they are (P39). A swap with D1 already given and D2 in the future also stays, with the PARTICIPANT_DEACTIVATED badge."
+        substitute_open_count:
+          type: integer
+          minimum: 0
+          description: Open ones that have not started yet, where the person is the substitute or swap teacher; the person is removed and they go back to PENDING_SUBSTITUTE.
+        substitute_past_kept_count:
+          type: integer
+          minimum: 0
+          description: Open ones where the person is the substitute and that have already started; they stay as they are (P39).
+        dependents_flagged_count:
+          type: integer
+          minimum: 0
+          description: Substitutions that depend on a swap undone by the cascade and will receive the DEPENDENCY_LOST badge (P44 proposal).
+    DeviceRequest:
+      type: object
+      required: [fcm_token, platform]
+      additionalProperties: false
+      properties:
+        fcm_token: { type: string, maxLength: 4096 }
+        platform: { $ref: '#/components/schemas/DevicePlatform' }
+        app_version: { type: string, maxLength: 32 }
+    User:
+      type: object
+      required: [id, name, email, role, is_active, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/ResourceId' }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        is_active: { type: boolean }
+        photo_url: { type: [string, 'null'] }
+        created_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        last_login_at: { type: [string, 'null'], format: date-time }
+        version: { type: integer }
+    CreateUserRequest:
+      type: object
+      required: [name, email, role]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Domain exactly equal to the configured institutional domain after the last `@`, or an address on the configured list of single allowed e-mails (O-07).
+        role: { $ref: '#/components/schemas/Role' }
+        is_active: { type: boolean, default: true }
+    UpdateUserRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        role: { $ref: '#/components/schemas/Role' }
+        is_active: { type: boolean }
+
+    AuditFields:
+      type: object
+      required: [is_active, created_at, updated_at, version]
+      properties:
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        version: { type: integer }
+    ActivePatch:
+      type: object
+      additionalProperties: false
+      required: [is_active]
+      properties:
+        is_active: { type: boolean }
+    CourseInput:
+      type: object
+      required: [name, acronym]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        acronym: { type: string, minLength: 1, maxLength: 20 }
+    CoursePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        acronym: { type: string, minLength: 1, maxLength: 20 }
+        is_active: { type: boolean }
+    Course:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, name, acronym]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            name: { type: string }
+            acronym: { type: string }
+    ClassInput:
+      type: object
+      required: [course_id, name, year]
+      additionalProperties: false
+      properties:
+        course_id: { $ref: '#/components/schemas/ResourceId' }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        semester: { type: [integer, 'null'], enum: [1, 2, null] }
+    ClassPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        semester: { type: [integer, 'null'], enum: [1, 2, null] }
+        is_active: { type: boolean }
+    SchoolClass:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, course_id, course_name, name, year]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            course_id: { $ref: '#/components/schemas/ResourceId' }
+            course_name: { type: string }
+            name: { type: string }
+            year: { type: integer }
+            semester: { type: [integer, 'null'] }
+    SubjectInput:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+    SubjectPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        is_active: { type: boolean }
+    Subject:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, name]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            name: { type: string }
+    SubjectOfferingInput:
+      type: object
+      required: [class_id, subject_id]
+      additionalProperties: false
+      properties:
+        class_id: { $ref: '#/components/schemas/ResourceId' }
+        subject_id: { $ref: '#/components/schemas/ResourceId' }
+    SubjectOffering:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, class_id, subject_id, course_id, class_name, subject_name]
+          properties:
+            id: { type: string, description: '`{class_id}__{subject_id}`' }
+            class_id: { $ref: '#/components/schemas/ResourceId' }
+            subject_id: { $ref: '#/components/schemas/ResourceId' }
+            course_id: { $ref: '#/components/schemas/ResourceId' }
+            class_name: { type: string }
+            subject_name: { type: string }
+    TimeSlotInput:
+      type: object
+      required: [name, shift, start_time, end_time, order]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        shift: { $ref: '#/components/schemas/Shift' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        order: { type: integer, minimum: 1 }
+    TimeSlotPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        shift: { $ref: '#/components/schemas/Shift' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        order: { type: integer, minimum: 1 }
+        is_active: { type: boolean }
+    TimeSlot:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, name, shift, start_time, end_time, order]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            name: { type: string }
+            shift: { $ref: '#/components/schemas/Shift' }
+            start_time: { $ref: '#/components/schemas/LocalTime' }
+            end_time: { $ref: '#/components/schemas/LocalTime' }
+            order: { type: integer }
+    TeachingScheduleInput:
+      type: object
+      required: [teacher_id, subject_offering_id, time_slot_id, weekday]
+      additionalProperties: false
+      properties:
+        teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        time_slot_id: { $ref: '#/components/schemas/ResourceId' }
+        weekday:
+          type: string
+          enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY]
+          description: 'Monday to Friday only (C-07); a weekend day has lessons only through a school Saturday of the calendar (P34). SATURDAY or SUNDAY → 400 `INVALID_VALUE`.'
+        valid_from: { type: [string, 'null'], format: date }
+        valid_until: { type: [string, 'null'], format: date }
+    TeachingSchedulePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        valid_from: { type: [string, 'null'], format: date }
+        valid_until: { type: [string, 'null'], format: date }
+        is_active: { type: boolean }
+    TeachingSchedule:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, teacher_id, subject_offering_id, time_slot_id, weekday, class_id, course_id,
+                     subject_id, start_time, end_time]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            teacher_id: { $ref: '#/components/schemas/ResourceId' }
+            subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+            time_slot_id: { $ref: '#/components/schemas/ResourceId' }
+            weekday: { $ref: '#/components/schemas/Weekday' }
+            valid_from: { type: [string, 'null'], format: date }
+            valid_until: { type: [string, 'null'], format: date }
+            class_id: { $ref: '#/components/schemas/ResourceId' }
+            course_id: { $ref: '#/components/schemas/ResourceId' }
+            subject_id: { $ref: '#/components/schemas/ResourceId' }
+            start_time: { $ref: '#/components/schemas/LocalTime' }
+            end_time: { $ref: '#/components/schemas/LocalTime' }
+    ScheduleOccurrence:
+      type: object
+      required: [date, subject_offering_id, subject_name, class_id, class_name, course_id, course_name, time_slots]
+      properties:
+        date: { $ref: '#/components/schemas/LocalDate' }
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        subject_name: { type: string }
+        class_id: { $ref: '#/components/schemas/ResourceId' }
+        class_name: { type: string }
+        course_id: { $ref: '#/components/schemas/ResourceId' }
+        course_name: { type: string }
+        time_slots:
+          type: array
+          items: { $ref: '#/components/schemas/TimeSlotSnapshot' }
+        known_conflicts:
+          type: array
+          description: Already known conflicts for using this lesson in the swap (early warning). Empty for now (M5-1).
+          items: { $ref: '#/components/schemas/Conflict' }
+        open_substitution_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The substitution in which the teacher already asked for one of these time slots, or null (C-38).
+    SubstituteCommitment:
+      type: object
+      description: |
+        An open substitution in which the teacher teaches someone else's lesson in the range (C-38, D6): as its substitute
+        or swap teacher (`side = MAIN`, on the substitution date), or as the requester of a swap, who gives the swap
+        teacher's lesson (`side = SWAP`, on the swap date). Card fields only, never the justification (M-02).
+      required: [substitution_id, status, side, date, start_time, end_time, subject_name, class_name, teacher_name]
+      properties:
+        substitution_id: { $ref: '#/components/schemas/ResourceId' }
+        status:
+          type: string
+          enum: [WAITING_CONFIRMATION, CONFIRMED]
+        side: { type: string, enum: [MAIN, SWAP] }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        subject_name: { type: string }
+        class_name: { type: string }
+        teacher_name: { type: string, description: 'Whose lesson it is: the requester (MAIN) or the swap teacher (SWAP).' }
+    TeachingScheduleCommandResult:
+      type: object
+      required: [teaching_schedule, review_flagged_count]
+      properties:
+        teaching_schedule: { $ref: '#/components/schemas/TeachingSchedule' }
+        review_flagged_count:
+          type: integer
+          minimum: 0
+          description: Open substitutions that received the "Review required" badge in this request (M-12). Those that did not fit in the time budget are flagged by the next `tick`.
+    AcademicTermInput:
+      type: object
+      required: [year, semester, start_date, end_date]
+      additionalProperties: false
+      properties:
+        year: { type: integer, minimum: 2000, maximum: 2100 }
+        semester: { type: integer, enum: [1, 2] }
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date: { $ref: '#/components/schemas/LocalDate' }
+    AcademicTermPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date: { $ref: '#/components/schemas/LocalDate' }
+        is_active: { type: boolean }
+    AcademicTerm:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, year, semester, start_date, end_date]
+          properties:
+            id: { type: string, description: '`{year}_{semester}`', examples: ['2026_2'] }
+            year: { type: integer }
+            semester: { type: integer, enum: [1, 2] }
+            start_date: { $ref: '#/components/schemas/LocalDate' }
+            end_date: { $ref: '#/components/schemas/LocalDate' }
+    CalendarEventInput:
+      type: object
+      required: [type, start_date, end_date, description]
+      additionalProperties: false
+      description: |
+        SCHOOL_SATURDAY: a single Saturday (`start_date = end_date`) and `follows_weekday` required (which day's
+        timetable applies, P34). HOLIDAY and RECESS: a range; `follows_weekday` forbidden. R-01: dates in the years
+        2000 to 2100, and the end at most in the year after the start; otherwise 400 `INVALID_VALUE` on the date.
+      properties:
+        type: { $ref: '#/components/schemas/CalendarEventType' }
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date: { $ref: '#/components/schemas/LocalDate' }
+        description: { type: string, minLength: 1, maxLength: 120 }
+        follows_weekday:
+          type: [string, 'null']
+          enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, null]
+    CalendarEventPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date: { $ref: '#/components/schemas/LocalDate' }
+        description: { type: string, minLength: 1, maxLength: 120 }
+        follows_weekday:
+          type: [string, 'null']
+          enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, null]
+        is_active: { type: boolean }
+    CalendarEvent:
+      allOf:
+        - $ref: '#/components/schemas/AuditFields'
+        - type: object
+          required: [id, type, start_date, end_date, description]
+          properties:
+            id: { $ref: '#/components/schemas/ResourceId' }
+            type: { $ref: '#/components/schemas/CalendarEventType' }
+            start_date: { $ref: '#/components/schemas/LocalDate' }
+            end_date: { $ref: '#/components/schemas/LocalDate' }
+            description: { type: string }
+            follows_weekday: { type: [string, 'null'] }
+    CalendarEventCommandResult:
+      type: object
+      required: [calendar_event, review_flagged_count]
+      properties:
+        calendar_event: { $ref: '#/components/schemas/CalendarEvent' }
+        review_flagged_count: { type: integer, minimum: 0 }
+
+    TimeSlotSnapshot:
+      type: object
+      required: [time_slot_id, name, shift, start_time, end_time, order]
+      properties:
+        time_slot_id: { $ref: '#/components/schemas/ResourceId' }
+        name: { type: string }
+        shift: { $ref: '#/components/schemas/Shift' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        order: { type: integer }
+    ClassSwapInput:
+      type: object
+      required: [swap_teacher_id, swap_subject_offering_id, swap_date, swap_time_slot_ids]
+      additionalProperties: false
+      properties:
+        swap_teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_date: { $ref: '#/components/schemas/LocalDate' }
+        swap_time_slot_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 12
+          items: { $ref: '#/components/schemas/ResourceId' }
+    ClassSwap:
+      type: object
+      required: [swap_teacher_id, swap_teacher_name, swap_subject_offering_id, swap_course_id, swap_course_name,
+                 swap_class_id, swap_class_name, swap_subject_id, swap_subject_name, swap_date, swap_time_slots]
+      properties:
+        swap_teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_teacher_name: { type: string }
+        swap_subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_course_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_course_name: { type: string }
+        swap_class_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_class_name: { type: string }
+        swap_class_year: { type: integer }
+        swap_subject_id: { $ref: '#/components/schemas/ResourceId' }
+        swap_subject_name: { type: string }
+        swap_date: { $ref: '#/components/schemas/LocalDate' }
+        swap_time_slots:
+          type: array
+          items: { $ref: '#/components/schemas/TimeSlotSnapshot' }
+        swap_start_time: { $ref: '#/components/schemas/LocalTime' }
+        swap_end_time: { $ref: '#/components/schemas/LocalTime' }
+    CreateSubstitutionRequest:
+      type: object
+      required: [subject_offering_id, substitution_date, time_slot_ids, justification, substitution_type]
+      additionalProperties: false
+      description: |
+        Fields set only by the server do not exist here (status, created_by_id, confirmed_*, reopened_*,
+        cancelled_*, review_*, timestamps, version). Conditional rules (validated on the server):
+        ACTIVITY_APPLICATION requires `has_activity_declaration = true` and forbids `class_swap`;
+        CLASS_SWAP requires `class_swap` (it is never created without a swap teacher, S-12) and does NOT send
+        `substitute_teacher_id`: the server derives it from `class_swap.swap_teacher_id` (ARQ-16; the one who accepts is the
+        swap teacher). `substitution_date` >= today (M-01). Unknown fields produce 400 VALIDATION_ERROR.
+      properties:
+        requester_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: Only an ADMIN may give another teacher (§19). A TEACHER omits it.
+        subject_offering_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: Class + subject (§12, §13).
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        time_slot_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 12
+          items: { $ref: '#/components/schemas/ResourceId' }
+          description: One or more time slots, consecutive or not (§23).
+        justification: { $ref: '#/components/schemas/Justification' }
+        substitution_type: { $ref: '#/components/schemas/SubstitutionType' }
+        has_activity_declaration: { type: boolean, default: false }
+        substitute_teacher_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Only ACTIVITY_APPLICATION. null → PENDING_SUBSTITUTE and a notice to the ADMINs (§25).
+        class_swap:
+          oneOf:
+            - $ref: '#/components/schemas/ClassSwapInput'
+            - type: 'null'
+    UpdateSubstitutionRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        JSON Merge Patch (RFC 7396): absent field = unchanged; null field = cleared (e.g. removing the
+        substitute). In CLASS_SWAP, the substitute comes from `class_swap.swap_teacher_id`. There is no
+        `requester_id` (M-08: the requester does not change). ACTIVITY_APPLICATION requires
+        `has_activity_declaration: true` on every edit.
+      properties:
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        time_slot_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 12
+          items: { $ref: '#/components/schemas/ResourceId' }
+        justification: { $ref: '#/components/schemas/Justification' }
+        substitution_type: { $ref: '#/components/schemas/SubstitutionType' }
+        has_activity_declaration: { type: boolean }
+        substitute_teacher_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        class_swap:
+          oneOf:
+            - $ref: '#/components/schemas/ClassSwapInput'
+            - type: 'null'
+    ChangeSubstituteRequest:
+      type: object
+      required: [substitute_teacher_id]
+      additionalProperties: false
+      properties:
+        substitute_teacher_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: |
+            ACTIVITY_APPLICATION: the new substitute (to remove it, use DELETE .../substitute).
+            CLASS_SWAP: send null and the `class_swap` (the substitute is derived, ARQ-16).
+            Uses the same use case as the PATCH.
+        class_swap:
+          oneOf:
+            - $ref: '#/components/schemas/ClassSwapInput'
+            - type: 'null'
+        has_activity_declaration:
+          type: boolean
+          description: Required and `true` in ACTIVITY_APPLICATION (declaration reconfirmed on every edit).
+    DeclineRequest:
+      type: object
+      required: [decline_reason]
+      additionalProperties: false
+      properties:
+        decline_reason:
+          $ref: '#/components/schemas/Reason'
+          description: Required (M-05), no leading or trailing spaces, technical cap of 1000 (T-01). Visible to the requester, the author and the ADMINs (P35); never included in push or e-mail.
+    WithdrawRequest:
+      type: object
+      required: [reason]
+      additionalProperties: false
+      properties:
+        reason:
+          $ref: '#/components/schemas/Reason'
+          description: Reason for the withdrawal (M-05). Required (P31). Same visibility as the decline reason (P35).
+    CandidatesRequest:
+      type: object
+      required: [mode, subject_offering_id, date, time_slot_ids]
+      additionalProperties: false
+      properties:
+        mode:
+          type: string
+          enum: [SUBSTITUTE, SWAP]
+          description: 'SUBSTITUTE: every active TEACHER + active ADMINs with a timetable in effect on the date (M-07). SWAP: those with an active lesson of the same class in the timetable, valid on a day from the date to 27 days after it, the swap window (M-03, R-06, C-29).'
+        requester_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: Omitted = the user themselves. Excluded from the list.
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        date: { $ref: '#/components/schemas/LocalDate' }
+        time_slot_ids:
+          type: array
+          minItems: 1
+          maxItems: 12
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ResourceId' }
+        exclude_substitution_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: When editing, ignores the locks of this substitution.
+    Candidate:
+      type: object
+      required: [teacher_id, name, email, available]
+      properties:
+        teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        name: { type: string }
+        email: { type: string, format: email, description: Secondary line to tell apart people with the same name. }
+        photo_url: { type: [string, 'null'] }
+        available: { type: boolean }
+        reason_code:
+          oneOf:
+            - $ref: '#/components/schemas/ConflictCode'
+            - type: 'null'
+        reason_message: { type: [string, 'null'], description: 'Technical explanation in English when unavailable. Never shown to the user (C-09); the app builds its text from `reason_code` and `conflict`.' }
+        conflict:
+          description: The first conflict that makes the candidate unavailable, as in `/validate` (C-09); null when available.
+          oneOf:
+            - $ref: '#/components/schemas/Conflict'
+            - type: 'null'
+    CancelRequest:
+      type: object
+      required: [cancellation_reason]
+      additionalProperties: false
+      properties:
+        cancellation_reason:
+          $ref: '#/components/schemas/Reason'
+          description: Required (§38). No rule limit; technical cap of 1000 (T-01). Visible to everyone (P35, §46).
+    ValidateSubstitutionRequest:
+      type: object
+      additionalProperties: false
+      description: Same fields as creation, all optional (partial draft).
+      properties:
+        substitution_id: { $ref: '#/components/schemas/ResourceId', description: When editing. }
+        requester_id: { $ref: '#/components/schemas/ResourceId' }
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        time_slot_ids: { type: array, maxItems: 12, uniqueItems: true, items: { $ref: '#/components/schemas/ResourceId' } }
+        substitution_type: { $ref: '#/components/schemas/SubstitutionType' }
+        substitute_teacher_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        class_swap:
+          oneOf:
+            - $ref: '#/components/schemas/ClassSwapInput'
+            - type: 'null'
+    ValidationResult:
+      type: object
+      required: [valid, conflicts, requires_reconfirmation]
+      properties:
+        valid: { type: boolean }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/Conflict' }
+        field_errors:
+          type: array
+          description: Format and business rules (DATE_IN_PAST, NON_SCHOOL_DAY, eligibility, TEACHER timetable, SWAP_*).
+          items: { $ref: '#/components/schemas/FieldError' }
+        requires_reconfirmation:
+          type: boolean
+          description: When editing a CONFIRMED substitution (§86) or a COMPLETED one as ADMIN (M-06), whether the write will require a new acceptance.
+    SubstitutionSummary:
+      type: object
+      description: Card fields (§45), agreed with the UX design. No justification (M-02).
+      required: [id, requester_id, requester_name, substitution_date, start_time, end_time, time_slots,
+                 status, substitution_type, review_required, version]
+      properties:
+        id: { $ref: '#/components/schemas/ResourceId' }
+        requester_id: { $ref: '#/components/schemas/ResourceId' }
+        requester_name: { type: string }
+        substitute_teacher_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        substitute_teacher_name: { type: [string, 'null'] }
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        time_slots:
+          type: array
+          items: { $ref: '#/components/schemas/TimeSlotSnapshot' }
+        status: { $ref: '#/components/schemas/SubstitutionStatus' }
+        substitution_type: { $ref: '#/components/schemas/SubstitutionType' }
+        swap_date: { type: [string, 'null'], format: date, description: 'Swap date, for the "swap lesson" meta line.' }
+        swap_start_time: { type: [string, 'null'] }
+        swap_end_time: { type: [string, 'null'] }
+        review_required: { type: boolean, description: '"Review required" badge (M-12).' }
+        version: { type: integer }
+        leave:
+          description: The multi-day absence the lesson was recorded in (V-04, C-34); null or absent outside one.
+          oneOf:
+            - $ref: '#/components/schemas/Leave'
+            - type: 'null'
+    Substitution:
+      description: Full detail (§46). Same shape as the Firestore document, with instants in RFC 3339.
+      allOf:
+        - $ref: '#/components/schemas/SubstitutionSummary'
+        - type: object
+          required: [created_by_id, created_by_name, subject_offering_id, course_id, course_name, class_id,
+                     class_name, subject_id, subject_name, justification, justification_visible,
+                     has_activity_declaration, origin, created_at, updated_at]
+          properties:
+            created_by_id: { $ref: '#/components/schemas/ResourceId' }
+            created_by_name: { type: string }
+            updated_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+            subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+            course_id: { $ref: '#/components/schemas/ResourceId' }
+            course_name: { type: string }
+            course_acronym: { type: [string, 'null'] }
+            class_id: { $ref: '#/components/schemas/ResourceId' }
+            class_name: { type: string }
+            class_year: { type: integer }
+            class_semester: { type: [integer, 'null'] }
+            subject_id: { $ref: '#/components/schemas/ResourceId' }
+            subject_name: { type: string }
+            justification:
+              type: [string, 'null']
+              description: null when the user cannot see it (M-02).
+            justification_visible:
+              type: boolean
+              description: true for the requester, substitute, swap teacher and ADMIN.
+            last_release:
+              description: Last decline or withdrawal, while the substitution has no substitute. Only for the requester, the author (who declined or withdrew) and the ADMINs (P35); comes from `releases`.
+              oneOf:
+                - $ref: '#/components/schemas/LastRelease'
+                - type: 'null'
+            has_activity_declaration: { type: boolean }
+            activity_declared_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+            activity_declared_at: { type: [string, 'null'], format: date-time }
+            class_swap:
+              oneOf:
+                - $ref: '#/components/schemas/ClassSwap'
+                - type: 'null'
+            dependents:
+              type: array
+              description: |
+                Dependents index (P41 (a)): substitutions that depend on the time freed or on the lesson received through
+                this swap. While it is not empty, undoing the swap answers 409 DEPENDENT_SUBSTITUTION_EXISTS.
+                Maintained by the API in the dependent's transaction; does not change `version`.
+              items: { $ref: '#/components/schemas/DependentRef' }
+            relies_on_ids:
+              type: array
+              description: The swaps this substitution depends on (the inverse of `dependents`).
+              items: { $ref: '#/components/schemas/ResourceId' }
+            review_reason_code:
+              oneOf:
+                - $ref: '#/components/schemas/ReviewReasonCode'
+                - type: 'null'
+            review_side:
+              type: [string, 'null']
+              enum: [MAIN, SWAP, null]
+              description: The side of a swap the badge is about (C-12); MAIN outside a swap, null without the badge.
+            review_flagged_at: { type: [string, 'null'], format: date-time }
+            origin:
+              type: string
+              enum: [APP, IMPORT]
+              description: IMPORT for an old substitution a spreadsheet brought (P19); the detail shows it.
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+            confirmed_at: { type: [string, 'null'], format: date-time }
+            confirmed_by_id:
+              type: [string, 'null']
+              pattern: '^[A-Za-z0-9_-]{1,64}$'
+              description: Who recorded the acceptance; differs from the substitute when an ADMIN did it on their behalf (M-05).
+            confirmed_by_name: { type: [string, 'null'] }
+            reopened_at: { type: [string, 'null'], format: date-time }
+            reopened_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+            reopened_by_name: { type: [string, 'null'] }
+            cancelled_at: { type: [string, 'null'], format: date-time }
+            cancelled_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+            cancelled_by_name: { type: [string, 'null'] }
+            cancellation_reason: { type: [string, 'null'] }
+            cancellation_reason_code:
+              type: [string, 'null']
+              enum: [REQUESTER_DEACTIVATED, null]
+              description: Filled in only by the automatic cancellation of M-13 (with cancelled_by_* = null).
+    DependentRef:
+      type: object
+      required: [substitution_id, teacher_name, requester_id, requester_name, substitute_id, substitute_name,
+                 substitution_date, start_time, end_time, class_name, status]
+      description: |
+        Substitution that depends on this swap (P41 (a)); this is what the UX shows on the lock and in SUB-08
+        ("requester → substitute", C-13). Every field is already public in the dependent's own document; its
+        justification never comes here (M-02).
+      properties:
+        substitution_id: { $ref: '#/components/schemas/ResourceId' }
+        teacher_name:
+          type: string
+          description: The teacher whose time the swap freed, or who received the lesson (P43).
+        requester_id: { $ref: '#/components/schemas/ResourceId' }
+        requester_name: { type: string }
+        substitute_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        substitute_name: { type: [string, 'null'] }
+        status:
+          $ref: '#/components/schemas/SubstitutionStatus'
+          description: |
+            The dependent's status, as its last write left it: every write of the dependent rewrites the index, and the
+            automatic completion of M7 must rewrite it too (otherwise a completed dependent still shows CONFIRMED).
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        start_time: { $ref: '#/components/schemas/LocalTime' }
+        end_time: { $ref: '#/components/schemas/LocalTime' }
+        class_name: { type: string }
+    LastRelease:
+      description: "Document at `substitutions/{id}/releases/{release_id}` (P35): readable by the requester, the author and the ADMINs, read directly from Firestore or through the API detail."
+      type: object
+      required: [kind, teacher_id, teacher_name, reason, released_at]
+      properties:
+        kind: { type: string, enum: [DECLINED, WITHDRAWN] }
+        teacher_id: { $ref: '#/components/schemas/ResourceId' }
+        teacher_name: { type: string }
+        reason: { type: string }
+        released_at: { type: string, format: date-time }
+        acted_by_id: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'ADMIN who declined on behalf of the substitute.' }
+        acted_by_name: { type: [string, 'null'] }
+    SubstitutionCommandResult:
+      type: object
+      description: 'The visibility of the justification and of last_release is computed on the state AFTER the command (R2-ARQ-07): whoever was just removed or declined gets justification = null.'
+      required: [substitution, requires_reconfirmation]
+      properties:
+        substitution: { $ref: '#/components/schemas/Substitution' }
+        requires_reconfirmation:
+          type: boolean
+          description: true when the edit sent the substitution back to WAITING_CONFIRMATION (§86, M-06).
+        acted_on_behalf:
+          type: boolean
+          description: true when an ADMIN accepted or declined on behalf of the substitute (M-05).
+        substitute_dropped:
+          type: boolean
+          description: On reopening, true if the substitute or the swap teacher was dropped because they can no longer take it; the requester is notified (P38).
+    SubstitutionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SubstitutionSummary' }
+        next_cursor:
+          type: [string, 'null']
+          description: Opaque. Null when nothing comes after this page; a page may be short, even empty, and still have one (C-17).
+
+    Leave:
+      type: object
+      description: |
+        A multi-day absence: the lessons `POST /v1/leaves` records share it, each one an ordinary substitution (C-33,
+        C-34). It is a field of each lesson (`leave` in `substitutions/{id}`), not a document of its own: the app lists the
+        lessons of one with `leave.id` equal to its id, which the Rules allow every valid user and which needs no index
+        while the app sorts and counts in memory (an order on the server would need a composite index).
+        It never carries the justification (M-02): the screen of the absence reads it from an open lesson, since C-39
+        changes only the open ones. An edit or a reopening keeps the lesson's `leave`; its period is informational (D5
+        is checked only at creation), and `lesson_count` counts what the absence holds.
+      required: [id, start_date, end_date]
+      properties:
+        id: { $ref: '#/components/schemas/ResourceId' }
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date: { $ref: '#/components/schemas/LocalDate' }
+        lesson_count:
+          type: integer
+          minimum: 1
+          description: Every lesson of the absence, the cancelled ones included. Only in the history with `group_leaves=true` (D8).
+        status_counts:
+          $ref: '#/components/schemas/LeaveStatusCounts'
+          description: Only in the history with `group_leaves=true`, like `lesson_count`.
+    LeaveStatusCounts:
+      type: object
+      description: How many lessons of the absence are in each status, filters aside (D8).
+      required: [pending_substitute, waiting_confirmation, confirmed, completed, cancelled]
+      properties:
+        pending_substitute: { type: integer, minimum: 0 }
+        waiting_confirmation: { type: integer, minimum: 0 }
+        confirmed: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+        cancelled: { type: integer, minimum: 0 }
+    CreateLeaveRequest:
+      type: object
+      required: [start_date, end_date, justification, has_activity_declaration, lessons]
+      additionalProperties: false
+      description: |
+        One justification and one activity declaration (§27, D2) for every lesson; the declaration is required even when
+        every lesson is a swap, since a swap that cannot be made becomes an ACTIVITY_APPLICATION (D4). Unknown fields
+        produce 400 VALIDATION_ERROR.
+      properties:
+        requester_id:
+          $ref: '#/components/schemas/ResourceId'
+          description: Only an ADMIN may give another teacher (§19). A TEACHER omits it.
+        start_date: { $ref: '#/components/schemas/LocalDate' }
+        end_date:
+          $ref: '#/components/schemas/LocalDate'
+          description: From `start_date` to `start_date` + 29 days (30 days).
+        justification: { $ref: '#/components/schemas/Justification' }
+        has_activity_declaration:
+          type: boolean
+          description: Must be `true` (`ACTIVITY_DECLARATION_REQUIRED` otherwise).
+        lessons:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items: { $ref: '#/components/schemas/LeaveLessonInput' }
+    LeaveLessonInput:
+      type: object
+      required: [subject_offering_id, substitution_date, time_slot_ids, substitution_type]
+      additionalProperties: false
+      description: |
+        One lesson of the absence, with the fields of `CreateSubstitutionRequest` that change from lesson to lesson: its
+        date within the period, and the swap lesson of a CLASS_SWAP outside it (D5).
+      properties:
+        subject_offering_id: { $ref: '#/components/schemas/ResourceId' }
+        substitution_date: { $ref: '#/components/schemas/LocalDate' }
+        time_slot_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 12
+          items: { $ref: '#/components/schemas/ResourceId' }
+        substitution_type: { $ref: '#/components/schemas/SubstitutionType' }
+        substitute_teacher_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Only ACTIVITY_APPLICATION; null for "Definir depois".
+        class_swap:
+          oneOf:
+            - $ref: '#/components/schemas/ClassSwapInput'
+            - type: 'null'
+    CreateLeaveResult:
+      type: object
+      required: [leave, results]
+      properties:
+        leave:
+          description: Null when no lesson was created.
+          oneOf:
+            - $ref: '#/components/schemas/Leave'
+            - type: 'null'
+        results:
+          type: array
+          description: One per lesson, in the order of `lessons`.
+          items: { $ref: '#/components/schemas/LeaveLessonResult' }
+    LeaveCommandResult:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/LeaveLessonResult' }
+    LeaveLessonOutcome:
+      type: string
+      description: |
+        DONE: created, accepted, cancelled or given the justification. SKIPPED: nothing to do, the lesson being COMPLETED or
+        CANCELLED (cancellation and justification only). FAILED: `problem` says why.
+      enum: [DONE, SKIPPED, FAILED]
+    LeaveLessonDrop:
+      type: string
+      description: |
+        SUBSTITUTE: the lesson was created without the substitute asked for. SWAP: the swap asked for could not be made,
+        so the lesson became an ACTIVITY_APPLICATION without a substitute (D4).
+      enum: [SUBSTITUTE, SWAP]
+    LeaveLessonResult:
+      type: object
+      description: What a command on a multi-day absence did to one of its lessons (C-33, C-35, C-36, C-39).
+      required: [outcome, substitution_id, substitution, dropped, dropped_teacher_id, dropped_teacher_name, problem]
+      properties:
+        outcome: { $ref: '#/components/schemas/LeaveLessonOutcome' }
+        substitution_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Null only for a lesson not created.
+        substitution:
+          description: The lesson after the command; null when it was not created.
+          oneOf:
+            - $ref: '#/components/schemas/SubstitutionSummary'
+            - type: 'null'
+        dropped:
+          description: Creation only (D4); `problem` says why. Null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/LeaveLessonDrop'
+            - type: 'null'
+        dropped_teacher_id:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: The substitute or the swap teacher dropped; null when `dropped` is null.
+        dropped_teacher_name: { type: [string, 'null'] }
+        problem:
+          description: Why the lesson FAILED, or why a teacher was dropped; null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/LessonProblem'
+            - type: 'null'
+    LessonProblem:
+      type: object
+      description: |
+        The problem the command on that lesson alone would answer (RFC 9457 aside): the app picks its message from `code`,
+        `conflicts[]` and `errors[]`, as for any other problem. `errors[].field` names the lesson's own field, such as
+        `substitution_date`.
+      required: [code, conflicts, errors]
+      properties:
+        code: { $ref: '#/components/schemas/ProblemCode' }
+        conflicts:
+          type: array
+          items: { $ref: '#/components/schemas/Conflict' }
+        errors:
+          type: array
+          items: { $ref: '#/components/schemas/FieldError' }
+    AcceptLeaveRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            required: [substitution_id, version]
+            additionalProperties: false
+            properties:
+              substitution_id: { $ref: '#/components/schemas/ResourceId' }
+              version:
+                type: integer
+                description: The `version` shown, as the `If-Match` of the accept of one lesson.
+    LeaveJustificationRequest:
+      type: object
+      required: [justification, has_activity_declaration]
+      additionalProperties: false
+      properties:
+        justification: { $ref: '#/components/schemas/Justification' }
+        has_activity_declaration:
+          type: boolean
+          description: Must be `true`, the declaration reconfirmed as on one lesson.
+
+    Dashboard:
+      type: object
+      required: [period_start, period_end, previous_period_start, previous_period_end, total_count, current_count,
+                 previous_count, class_swap_count, previous_class_swap_count, requesters_count, requesters, bucket, series]
+      properties:
+        period_start: { $ref: '#/components/schemas/LocalDate' }
+        period_end: { $ref: '#/components/schemas/LocalDate' }
+        previous_period_start: { $ref: '#/components/schemas/LocalDate' }
+        previous_period_end: { $ref: '#/components/schemas/LocalDate' }
+        total_count:
+          type: integer
+          description: Since the first record (imported ones included), with the same filters and no date range (DB-01).
+        current_count: { type: integer }
+        previous_count: { type: integer }
+        current_period_in_progress: { type: boolean, description: "true when the current period has not ended yet (the screen shows \"em andamento\")." }
+        overdue_count: { type: integer, minimum: 0, description: "PENDING_SUBSTITUTE and WAITING_CONFIRMATION dated before today, highlighted for the ADMINs (R-05). Ignores the chosen period." }
+        term_id: { type: [string, 'null'], description: "Academic term used (`academic_terms`), when period = SEMESTER." }
+        delta_percent:
+          type: [number, 'null']
+          description: null when previous_count = 0.
+        requesters_count: { type: integer, description: Distinct teachers who requested. }
+        requesters:
+          type: array
+          items:
+            type: object
+            required: [teacher_id, teacher_name, count]
+            properties:
+              teacher_id: { $ref: '#/components/schemas/ResourceId' }
+              teacher_name: { type: string }
+              count: { type: integer }
+        teacher:
+          description: Present when there is a teacher filter (§57). Requested = as requester, excluding CANCELLED; Performed = as substitute or swap teacher, only COMPLETED (DB-01).
+          oneOf:
+            - type: object
+              required: [teacher_id, teacher_name, requested_count, performed_count]
+              properties:
+                teacher_id: { $ref: '#/components/schemas/ResourceId' }
+                teacher_name: { type: string }
+                requested_count: { type: integer }
+                performed_count: { type: integer }
+            - type: 'null'
+        class_swap_count:
+          type: integer
+          minimum: 0
+          description: |
+            C-26: the CLASS_SWAP of the period, counted as current_count counts (CANCELLED never). The activity
+            applications are current_count minus this.
+        previous_class_swap_count:
+          type: integer
+          minimum: 0
+          description: C-26, the CLASS_SWAP of the previous period, counted as previous_count counts.
+        bucket:
+          type: string
+          enum: [DAY, WEEK, MONTH]
+          description: What each bar of `series` covers (C-23).
+        series:
+          type: array
+          items:
+            type: object
+            required: [bucket_start, count]
+            properties:
+              bucket_start: { $ref: '#/components/schemas/LocalDate' }
+              count: { type: integer }
+    DashboardPending:
+      type: object
+      required: [without_substitute_count, overdue_count, review_required_count, next_without_substitute]
+      properties:
+        without_substitute_count: { type: integer, minimum: 0 }
+        overdue_count: { type: integer, minimum: 0 }
+        review_required_count: { type: integer, minimum: 0 }
+        next_without_substitute:
+          type: [object, 'null']
+          description: |
+            C-27: the earliest of the ones without_substitute_count counts, by date and then start time; null
+            when there is none.
+          required: [date, start_time]
+          properties:
+            date: { $ref: '#/components/schemas/LocalDate' }
+            start_time: { $ref: '#/components/schemas/LocalTime' }
+
+    ImportJob:
+      type: object
+      required: [id, import_type, status, file_name, total_rows, valid_rows, error_rows, new_rows, update_rows,
+                 persisted_rows, preview, created_at, updated_at]
+      properties:
+        id: { $ref: '#/components/schemas/ResourceId' }
+        import_type: { $ref: '#/components/schemas/ImportType' }
+        status:
+          type: string
+          enum: [UPLOADED, VALIDATED, CONFIRMED, COMPLETED, FAILED]
+          description: |
+            UPLOADED only exists during the upload, which is synchronous, so the app never sees it. VALIDATED after
+            the upload; CONFIRMED while a confirmation writes; COMPLETED at the end; FAILED when the writing stopped,
+            and confirming again continues (C-24).
+        file_name: { type: [string, 'null'] }
+        total_rows: { type: integer }
+        valid_rows: { type: integer }
+        error_rows: { type: integer }
+        new_rows: { type: integer }
+        update_rows: { type: integer }
+        persisted_rows: { type: integer }
+        preview:
+          type: array
+          maxItems: 20
+          items: { $ref: '#/components/schemas/ImportRow' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ImportRow:
+      type: object
+      required: [row_number, data, errors]
+      properties:
+        row_number: { type: integer, description: The line in the spreadsheet; the header is line 1. }
+        data: { type: object, additionalProperties: { type: [string, 'null'] }, description: 'The cells by column, null when blank.' }
+        action: { type: string, enum: [CREATE, UPDATE, SKIP], description: Absent on a line with errors. }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [column, code, message]
+            properties:
+              column: { type: string }
+              code:
+                type: string
+                description: |
+                  Stable (C-24): a FieldErrorCode (such as REQUIRED, INVALID_FORMAT or INVALID_EMAIL_DOMAIN), a code of
+                  the error catalog (such as ACADEMIC_TERM_CONFLICT, LAST_ADMIN or DUPLICATE_RESOURCE) or
+                  DUPLICATE_IN_FILE (the key is in a line above). REFERENCE_NOT_FOUND (a natural key that matches
+                  nothing), INACTIVE_REFERENCE and TEACHING_SCHEDULE_CONFLICT come with the timetable types;
+                  DATE_NOT_IN_PAST, STATUS_NOT_ALLOWED, REQUESTER_IS_SUBSTITUTE and the SWAP_* codes of M-03 with the old
+                  substitutions.
+              message: { type: string, description: The pt-BR text the app shows as it is (C-24). }
+
+    JobResult:
+      type: object
+      required: [started_at, finished_at]
+      properties:
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        completed_substitutions: { type: integer }
+        notifications_sent: { type: integer }
+        notifications_failed: { type: integer }
+        reminders_created: { type: integer }
+        maintenance_tasks_done: { type: integer }
+        review_flagged_count: { type: integer }
+        starting_soon_reminders_created:
+          type: integer
+          description: The SUBSTITUTION_STARTING_SOON reminders the tick created (V-11, C-42).
+        substitute_needed_tasks_done:
+          type: integer
+          description: The SUBSTITUTE_NEEDED tasks a request left that the tick finished (V-10, C-41).
+        achievements_evaluated: { type: integer, description: The users whose achievements the tick evaluated (C-30). }
+        achievements_unlocked: { type: integer, description: The achievements those evaluations unlocked. }

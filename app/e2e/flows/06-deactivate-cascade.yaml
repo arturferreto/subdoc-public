@@ -1,0 +1,38 @@
+appId: ${APP_ID}
+name: Deactivating the designated substitute sends the request back to waiting for a substitute
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: admin@school.example
+- tapOn: Gestão
+- tapOn:
+    id: open-users
+- extendedWaitUntil:
+    visible:
+      id: user-e2e-bia
+    timeout: 20000
+- tapOn:
+    id: user-e2e-bia
+- scrollUntilVisible:
+    element: Desativar usuário
+- tapOn: Desativar usuário
+- extendedWaitUntil:
+    visible: .*Em 1, Bia Reis sai da substituição.*
+    timeout: 20000
+- tapOn: Desativar
+- extendedWaitUntil:
+    notVisible: Desativar Bia Reis.*
+    timeout: 20000
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: admin2@school.example
+- tapOn: Notificações
+- extendedWaitUntil:
+    visible: Substituição sem substituto
+    timeout: 20000
+- tapOn: Substituição sem substituto
+- extendedWaitUntil:
+    visible: Aguardando substituto
+    timeout: 20000

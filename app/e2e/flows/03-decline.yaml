@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+name: The designated substitute declines, and the request waits for a substitute again
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: bia@school.example
+- tapOn: Notificações
+- extendedWaitUntil:
+    visible: Indicação para substituir
+    timeout: 20000
+- tapOn: Indicação para substituir
+- tapOn:
+    id: decline-open
+- tapOn:
+    id: decline-reason
+- inputText: Tenho outra aula nesse horario
+- hideKeyboard
+- tapOn:
+    id: decline-confirm
+- extendedWaitUntil:
+    visible: Aguardando substituto
+    timeout: 20000

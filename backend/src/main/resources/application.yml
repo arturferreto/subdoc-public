@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: subdoc-api
+  profiles:
+    default: local
+  threads:
+    virtual:
+      enabled: true
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    deserialization:
+      fail-on-unknown-properties: true
+  messages:
+    basename: i18n/messages
+    fallback-to-system-locale: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  tomcat:
+    max-swallow-size: 32MB
+  error:
+    whitelabel:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+app:
+  time-zone: America/Sao_Paulo
+  volunteer-broadcast:
+    enabled: ${APP_VOLUNTEER_BROADCAST_ENABLED:false}
+  auth:
+    allowed-email-domains:
+    blocked-email-domains: []
+    allowed-emails: []
+  firebase:
+    project-id: ${GOOGLE_CLOUD_PROJECT:${GCLOUD_PROJECT:}}
+  jobs:
+    audience: ""
+    invoker-email: ""
+  push:
+    sender: fcm
+  health:
+    firestore-timeout: 3s
+    cache-ttl: 15s

@@ -1,0 +1,21 @@
+appId: ${APP_ID}
+---
+- runScript: ../scripts/next-weekday.js
+- tapOn:
+    id: open-filters
+- tapOn:
+    id: chip-custom
+- tapOn:
+    id: filter-to
+- runFlow:
+    when:
+      true: ${output.nextMonth}
+    commands:
+      - tapOn:
+          id: calendar-next
+- tapOn:
+    id: day-${output.date}
+- tapOn:
+    id: calendar-confirm
+- tapOn:
+    id: filters-apply

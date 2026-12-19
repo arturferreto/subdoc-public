@@ -1,0 +1,8 @@
+node_modules
+coverage
+android
+ios
+.expo
+dist
+package-lock.json
+src/data/api/schema.gen.ts

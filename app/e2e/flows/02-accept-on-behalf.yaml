@@ -1,0 +1,31 @@
+appId: ${APP_ID}
+name: An ADMIN accepts on behalf of the designated substitute
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: admin@school.example
+- tapOn: Notificações
+- extendedWaitUntil:
+    visible: Nova substituição registrada
+    timeout: 20000
+- tapOn: Nova substituição registrada
+- extendedWaitUntil:
+    visible: Aguardando confirmação
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: respond-open
+- tapOn:
+    id: respond-open
+- tapOn:
+    id: respond-accept
+- tapOn:
+    text: Confirmar aceite
+    below: Bia Reis vai dar.*
+- extendedWaitUntil:
+    notVisible: Confirmar aceite
+    timeout: 20000
+- scrollUntilVisible:
+    element: Confirmada
+    direction: UP

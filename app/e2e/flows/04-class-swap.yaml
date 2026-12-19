@@ -1,0 +1,61 @@
+appId: ${APP_ID}
+name: A teacher proposes a class swap, and the colleague accepts it
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: ana@school.example
+- tapOn:
+    id: new-substitution
+- tapOn:
+    id: new-lesson
+- runFlow: ../subflows/pick-date.yaml
+- extendedWaitUntil:
+    visible:
+      id: continue
+      enabled: true
+    timeout: 20000
+- tapOn:
+    id: continue
+- tapOn:
+    id: mode-swap
+- tapOn:
+    id: continue
+- scrollUntilVisible:
+    element:
+      id: candidate-e2e-caio
+- tapOn:
+    id: candidate-e2e-caio
+- tapOn:
+    id: continue
+- tapOn:
+    id: swap-lesson-.*
+    index: 0
+- tapOn:
+    id: continue
+- tapOn:
+    id: continue
+- tapOn:
+    id: justification
+- inputText: Congresso
+- hideKeyboard
+- tapOn:
+    id: submit
+- extendedWaitUntil:
+    visible: Aguardando confirmação
+    timeout: 20000
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: caio@school.example
+- tapOn: Notificações
+- extendedWaitUntil:
+    visible: Pedido de troca de aula
+    timeout: 20000
+- tapOn: Pedido de troca de aula
+- tapOn:
+    id: accept-open
+- tapOn: Confirmar aceite
+- extendedWaitUntil:
+    visible: Confirmada
+    timeout: 20000

@@ -1,0 +1,8 @@
+spring:
+  main:
+    web-application-type: none
+
+app:
+  bootstrap:
+    admin-email: ${BOOTSTRAP_ADMIN_EMAIL:}
+    admin-name: ${BOOTSTRAP_ADMIN_NAME:}

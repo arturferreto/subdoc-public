@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "dev": "subdoc-dev",
+    "prod": "subdoc-prod"
+  }
+}

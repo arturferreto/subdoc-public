@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+name: The emulator login opens the app, and a student account is refused
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: admin@school.example
+- extendedWaitUntil:
+    visible: Início
+    timeout: 20000
+- assertVisible: Gestão
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: x@students.school.example
+- extendedWaitUntil:
+    visible: Acesso exclusivo para servidores
+    timeout: 20000

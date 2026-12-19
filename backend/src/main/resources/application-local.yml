@@ -1,0 +1,12 @@
+app:
+  auth:
+    allowed-email-domains: school.example
+    blocked-email-domains: [students.school.example]
+  firebase:
+    project-id: ${GOOGLE_CLOUD_PROJECT:${GCLOUD_PROJECT:demo-subdoc}}
+  push:
+    sender: log
+
+logging:
+  level:
+    com.arturferreto.subdoc: DEBUG

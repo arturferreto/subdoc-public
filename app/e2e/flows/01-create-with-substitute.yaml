@@ -1,0 +1,41 @@
+appId: ${APP_ID}
+name: A teacher asks for a substitute and designates a colleague
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: ana@school.example
+- tapOn:
+    id: new-substitution
+- tapOn:
+    id: new-lesson
+- runFlow: ../subflows/pick-date.yaml
+- extendedWaitUntil:
+    visible:
+      id: continue
+      enabled: true
+    timeout: 20000
+- tapOn:
+    id: continue
+- tapOn:
+    id: mode-activity
+- tapOn: Entendi e estou ciente
+- tapOn:
+    id: continue
+- scrollUntilVisible:
+    element:
+      id: candidate-e2e-bia
+- tapOn:
+    id: candidate-e2e-bia
+- tapOn:
+    id: continue
+- tapOn:
+    id: justification
+- inputText: Consulta medica
+- hideKeyboard
+- tapOn:
+    id: submit
+- extendedWaitUntil:
+    visible: Aguardando confirmação
+    timeout: 20000
+- assertVisible: Bia Reis

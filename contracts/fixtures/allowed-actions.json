@@ -1,0 +1,187 @@
+{
+  "description": "Which actions each user may take on a substitution (architecture 6.3). The API is the authority and the app's allowedActions(substitution, me) is the hint; both are tested with these cases. Each case lists only the actions it checks, so a milestone adds its actions without changing the others. Actions so far: CANCEL, REOPEN, VIEW_JUSTIFICATION (M3 B2), EDIT, EDIT_JUSTIFICATION (M3 B3), CHANGE_SUBSTITUTE, REMOVE_SUBSTITUTE (M4 B2), ACCEPT, DECLINE, WITHDRAW (M4 B3), VOLUNTEER (V-10, C-41: a TEACHER who is not the requester, on a PENDING_SUBSTITUTE that is not a CLASS_SWAP, before its first time slot starts; a case without substitution_type is an ACTIVITY_APPLICATION). A CLASS_SWAP case also gives substitution_type and swap_date (M5 B1): its substitute is the swap teacher, and the withdrawal deadline is still the first time slot of the original lesson. WITHDRAW depends on the time: \"now\" is the instant of the check (the start of \"today\" in America/Sao_Paulo when absent), and the first time slot of every case starts at 08:20.",
+  "cases": [
+    {
+      "name": "the requester of a pending substitution",
+      "today": "2026-10-14",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": true, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": true, "EDIT_JUSTIFICATION": true, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false, "VOLUNTEER": false }
+    },
+    {
+      "name": "another teacher on a pending substitution",
+      "today": "2026-10-14",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": false, "VIEW_JUSTIFICATION": false, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false, "VOLUNTEER": true }
+    },
+    {
+      "name": "an ADMIN on a pending substitution",
+      "today": "2026-10-14",
+      "me": { "id": "dir", "role": "ADMIN" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": true, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": true, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false, "VOLUNTEER": false }
+    },
+    {
+      "name": "the requester of a pending substitution whose date already passed",
+      "today": "2026-10-20",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": true, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": true, "EDIT_JUSTIFICATION": true, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "the designated substitute, who neither cancels nor reopens",
+      "today": "2026-10-14",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "WAITING_CONFIRMATION", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": true, "DECLINE": true, "WITHDRAW": false, "VOLUNTEER": false }
+    },
+    {
+      "name": "the requester of a confirmed substitution",
+      "today": "2026-10-14",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": true, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": true, "EDIT_JUSTIFICATION": true, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": true, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "the requester of a completed substitution (§37: only an ADMIN cancels it)",
+      "today": "2026-10-14",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "COMPLETED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "an ADMIN on a completed substitution",
+      "today": "2026-10-14",
+      "me": { "id": "dir", "role": "ADMIN" },
+      "substitution": { "status": "COMPLETED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": true, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": true, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": true, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "the requester of a cancelled substitution dated today",
+      "today": "2026-10-14",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "CANCELLED", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": true, "VIEW_JUSTIFICATION": true, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "the requester of a cancelled substitution whose date passed (M-04)",
+      "today": "2026-10-15",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "CANCELLED", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": false, "VIEW_JUSTIFICATION": true, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "an ADMIN on a cancelled substitution dated in the future",
+      "today": "2026-10-14",
+      "me": { "id": "dir", "role": "ADMIN" },
+      "substitution": { "status": "CANCELLED", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-16" },
+      "expected": { "CANCEL": false, "REOPEN": true, "VIEW_JUSTIFICATION": true, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "another teacher on a cancelled substitution",
+      "today": "2026-10-14",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "CANCELLED", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "CANCEL": false, "REOPEN": false, "VIEW_JUSTIFICATION": false, "EDIT": false, "EDIT_JUSTIFICATION": false, "CHANGE_SUBSTITUTE": false, "REMOVE_SUBSTITUTE": false, "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "an ADMIN answers on behalf of the substitute (M-05)",
+      "today": "2026-10-14",
+      "me": { "id": "dir", "role": "ADMIN" },
+      "substitution": { "status": "WAITING_CONFIRMATION", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "ACCEPT": true, "DECLINE": true, "WITHDRAW": false }
+    },
+    {
+      "name": "the substitute answers after the date (clarification)",
+      "today": "2026-10-20",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "WAITING_CONFIRMATION", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "ACCEPT": true, "DECLINE": true, "WITHDRAW": false }
+    },
+    {
+      "name": "the substitute of a confirmed substitution before the first time slot",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:19:00-03:00",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "ACCEPT": false, "DECLINE": false, "WITHDRAW": true }
+    },
+    {
+      "name": "the substitute of a confirmed substitution once the first time slot started (P31)",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:20:00-03:00",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "an ADMIN never withdraws for the substitute",
+      "today": "2026-10-14",
+      "now": "2026-10-14T07:00:00-03:00",
+      "me": { "id": "dir", "role": "ADMIN" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "ACCEPT": false, "DECLINE": false, "WITHDRAW": false }
+    },
+    {
+      "name": "the swap teacher answers a class swap, being its substitute",
+      "today": "2026-10-14",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "WAITING_CONFIRMATION", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14", "substitution_type": "CLASS_SWAP", "swap_date": "2026-10-16" },
+      "expected": { "CANCEL": false, "EDIT": false, "VIEW_JUSTIFICATION": true, "ACCEPT": true, "DECLINE": true, "WITHDRAW": false }
+    },
+    {
+      "name": "the swap teacher withdraws before the original lesson starts",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:19:00-03:00",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14", "substitution_type": "CLASS_SWAP", "swap_date": "2026-10-16" },
+      "expected": { "WITHDRAW": true }
+    },
+    {
+      "name": "the swap teacher no longer withdraws once the original lesson started, with the swap lesson ahead (P31)",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:20:00-03:00",
+      "me": { "id": "bia", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14", "substitution_type": "CLASS_SWAP", "swap_date": "2026-10-16" },
+      "expected": { "WITHDRAW": false, "CANCEL": false, "EDIT": false }
+    },
+    {
+      "name": "the requester edits a class swap like any other, the swap side included (M5 B2)",
+      "today": "2026-10-14",
+      "me": { "id": "ana", "role": "TEACHER" },
+      "substitution": { "status": "WAITING_CONFIRMATION", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14", "substitution_type": "CLASS_SWAP", "swap_date": "2026-10-16" },
+      "expected": { "CANCEL": true, "EDIT": true, "EDIT_JUSTIFICATION": true, "CHANGE_SUBSTITUTE": true, "REMOVE_SUBSTITUTE": true, "ACCEPT": false }
+    },
+    {
+      "name": "another teacher volunteers until the first time slot starts (V-10)",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:19:00-03:00",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "VOLUNTEER": true, "ACCEPT": false }
+    },
+    {
+      "name": "nobody volunteers once the first time slot started (V-10)",
+      "today": "2026-10-14",
+      "now": "2026-10-14T08:20:00-03:00",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14" },
+      "expected": { "VOLUNTEER": false }
+    },
+    {
+      "name": "nobody volunteers for a class swap without its swap teacher (V-10)",
+      "today": "2026-10-14",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "PENDING_SUBSTITUTE", "requester_id": "ana", "substitute_teacher_id": null, "participant_ids": ["ana"], "substitution_date": "2026-10-14", "substitution_type": "CLASS_SWAP", "swap_date": "2026-10-16" },
+      "expected": { "VOLUNTEER": false, "CHANGE_SUBSTITUTE": false }
+    },
+    {
+      "name": "nobody volunteers for a confirmed substitution (V-10)",
+      "today": "2026-10-14",
+      "me": { "id": "cid", "role": "TEACHER" },
+      "substitution": { "status": "CONFIRMED", "requester_id": "ana", "substitute_teacher_id": "bia", "participant_ids": ["ana", "bia"], "substitution_date": "2026-10-14" },
+      "expected": { "VOLUNTEER": false }
+    }
+  ]
+}

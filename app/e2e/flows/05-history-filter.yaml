@@ -1,0 +1,24 @@
+appId: ${APP_ID}
+name: An ADMIN filters the history by teacher
+---
+- runFlow:
+    file: ../subflows/login.yaml
+    env:
+      EMAIL: admin@school.example
+- tapOn: Histórico
+- runFlow: ../subflows/history-to-next-weekday.yaml
+- extendedWaitUntil:
+    visible: Caio Souza →.*
+    timeout: 20000
+- assertVisible: Ana Lima →.*
+- tapOn:
+    id: history-teacher
+- tapOn:
+    id: option-e2e-ana
+- extendedWaitUntil:
+    notVisible: Caio Souza →.*
+    timeout: 20000
+- extendedWaitUntil:
+    visible: Ana Lima →.*
+    timeout: 20000
+- assertNotVisible: Caio Souza →.*
