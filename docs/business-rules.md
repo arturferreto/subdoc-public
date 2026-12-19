@@ -1,5 +1,7 @@
 # Business rules
 
+**English** | [Português](pt-BR/business-rules.md)
+
 The rules the API enforces. Codes in parentheses, such as (M-07), are the ids of the original decisions; they also appear in the contract and in some error messages, and [decisions.md](decisions.md) explains them.
 
 All dates and times are in `America/Sao_Paulo`, from the server's clock and never from the phone's.

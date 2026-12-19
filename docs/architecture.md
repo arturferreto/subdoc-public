@@ -1,5 +1,7 @@
 # Architecture
 
+**English** | [Português](pt-BR/architecture.md)
+
 ## Overview
 
 ```mermaid

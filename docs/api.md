@@ -1,12 +1,14 @@
 # API
 
+**English** | [Português](pt-BR/api.md)
+
 The full contract, with every field and response, is [`contracts/openapi.yaml`](../contracts/openapi.yaml) (OpenAPI 3.1). This page is the summary.
 
 ## Conventions
 
 - JSON in `snake_case`. Dates as `YYYY-MM-DD`, times of day as `HH:mm`, instants in RFC 3339.
 - `Authorization: Bearer <Firebase ID token>` on every `/v1` route but the health check. `POST /v1/session` takes the token of someone who has not started a session yet; the others need an active user.
-- `If-Match: "<version>"` on every command over an existing record, except the group commands of an absence, which send the version of each lesson in the body. Without it: 428. With an old version: 412.
+- `If-Match: "<version>"` on every command over an existing record, except the group commands of an absence: the group acceptance, for example, sends the version of each lesson in the body. Without it: 428. With an old version: 412.
 - `Idempotency-Key: <uuid>` on `POST /v1/substitutions` and on the confirmation of an import (optional), and on `POST /v1/leaves` (required). The same key with another body answers 422.
 - `PATCH` uses JSON Merge Patch. An unknown field is refused.
 - `PATCH` and the commands return the new state of the record.

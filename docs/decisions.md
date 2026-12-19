@@ -1,5 +1,7 @@
 # Decisions
 
+**English** | [Português](pt-BR/decisions.md)
+
 ## The main choices, and why
 
 | Choice | Why |

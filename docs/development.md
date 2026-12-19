@@ -1,5 +1,7 @@
 # Running in development
 
+**English** | [Português](pt-BR/development.md)
+
 Everything runs on your machine against the Firebase Emulator Suite. No Google Cloud account is needed, and nothing reaches a real project.
 
 ## Requirements
@@ -27,7 +29,7 @@ With the Android emulator, the Firebase emulators, the API and Gradle open toget
 
 ## First run
 
-Use one terminal for each long-running process.
+Use one terminal for each long-running process. Each step starts at the root of the repository.
 
 ### 1. Emulators
 
@@ -150,7 +152,8 @@ CI (`.github/workflows`) runs the same checks, except the end-to-end ones, for e
 - **API:** google-java-format. The build fails on unformatted code, and `./mvnw spotless:apply` fixes it.
 - **App:** ESLint without warnings, and Prettier (`npm run format`). ESLint also enforces the layers.
 - **No comments in the code.** Names, types and tests explain it, and the reasons live in these documents.
-- Everything is in English but the texts the user reads, which are in pt-BR, in `app/src/presentation/i18n` and in `backend/src/main/resources/i18n`.
+- The code, the commits and the contract are in English. The texts the user reads are in pt-BR, in `app/src/presentation/i18n` and in `backend/src/main/resources/i18n`.
+- The documents of this folder exist in English (`docs/`) and in Portuguese (`docs/pt-BR/`). When you change one, change the other.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 ## Common problems

@@ -1,5 +1,7 @@
 # Deploying to production
 
+**English** | [Português](pt-BR/production.md)
+
 This is how the real production environment was set up, updated and tested. Values in `<...>` depend on each installation: no domain, e-mail, project number or key is written in this repository.
 
 ## What production is
@@ -32,7 +34,7 @@ REGION=southamerica-east1
 
 ## First deploy
 
-Each step needs the ones before it.
+Each step needs the ones before it. Each block of commands starts at the root of the repository.
 
 ### 1. Project, billing and APIs
 
@@ -196,7 +198,7 @@ EAS builds and signs the APK, and raises the version code by itself. The link of
 
 - **Back up the keystore:** `eas credentials` → Android → production → Download. Without it, nobody can update the installed app.
 - **Institution brand (optional):** the app has a neutral look. The logo and the icons of an institution, when it authorizes them, enter only at build time, from secret EAS files, and are never in this repository. EAS limits a secret file to 32 KiB, so our package went in parts of 24,000 bytes. See [Institution brand](../app/README.md#institution-brand).
-- **A fork** must use its own package name and its own EAS project id (`app/app.json`).
+- **A fork** must use its own package name and its own EAS project id (`app/app.json`). Check first what the [license](../LICENSE.md) allows.
 
 ### 11. Data
 

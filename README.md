@@ -1,8 +1,10 @@
 # SubDoc
 
+**English** | [Português](README.pt-BR.md)
+
 An Android app for teachers to organize lesson substitutions at a school campus: ask for a substitute, see who is free, accept or decline, swap lessons with a colleague, record an absence of several days, and follow everything in real time.
 
-It was created by Artur Ferreto as a final-year project (TCC) for a real campus. The app is in Brazilian Portuguese; the code and the documentation are in English.
+It was created by Artur Ferreto as a final-year project (TCC) for a real campus. The app is in Brazilian Portuguese; the code is in English. The documentation exists in both languages.
 
 ## What it does
 

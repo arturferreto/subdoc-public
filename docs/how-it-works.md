@@ -1,5 +1,7 @@
 # How it works
 
+**English** | [Português](pt-BR/how-it-works.md)
+
 SubDoc organizes the lessons a teacher cannot give. A teacher asks for a substitute on the phone, the app shows who is free at that time, the colleague accepts, and everyone concerned follows the result in real time.
 
 ## Who uses it
@@ -39,6 +41,14 @@ stateDiagram-v2
   CANCELLED --> PENDING_SUBSTITUTE: reopened without one
 ```
 
+| Status | In the app |
+| --- | --- |
+| `PENDING_SUBSTITUTE` | Aguardando substituto |
+| `WAITING_CONFIRMATION` | Aguardando confirmação |
+| `CONFIRMED` | Confirmada |
+| `COMPLETED` | Concluída |
+| `CANCELLED` | Cancelada |
+
 Nobody marks a substitution as done: a job that runs every 15 minutes completes it after its last lesson ends. A substitution is never deleted, only cancelled. The exact conditions are in [business-rules.md](business-rules.md).
 
 ## A typical request, step by step
@@ -72,4 +82,4 @@ Nobody marks a substitution as done: a job that runs every 15 minutes completes 
 | Profile | Account, notifications, achievements, terms of use |
 | Management | Dashboard, users, courses, classes and their subjects, subjects, time slots, timetable, academic terms, calendar, import, export |
 
-The app is in Brazilian Portuguese. The code, the API and these documents are in English.
+The app is in Brazilian Portuguese, and the code and the API are in English.

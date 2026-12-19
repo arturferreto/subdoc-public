@@ -1,5 +1,7 @@
 # Domain types
 
+**English** | [Português](pt-BR/domain-types.md)
+
 Every enumerated value of the system, with its meaning. The contract (`contracts/openapi.yaml`) is the source of truth for the values the API exposes.
 
 ## People

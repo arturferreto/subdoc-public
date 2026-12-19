@@ -1,5 +1,7 @@
 # Data model (Firestore)
 
+**English** | [Português](pt-BR/data-model.md)
+
 Firestore Standard, Native mode, database `(default)`, in `southamerica-east1`.
 
 ## Principles
